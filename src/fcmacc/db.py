@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import paths
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -153,6 +153,23 @@ CREATE TABLE IF NOT EXISTS receipts (
     updated_at  REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_receipts_status ON receipts(status, date);
+
+-- Bank / card statement rows imported from CSV (local only, never sent to an AI).
+-- amount: yen, negative = money out. receipt_id links a matched receipt.
+CREATE TABLE IF NOT EXISTS statements (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account     TEXT NOT NULL,
+    date        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    amount      INTEGER NOT NULL,
+    balance     INTEGER,
+    fingerprint TEXT NOT NULL UNIQUE,
+    status      TEXT NOT NULL DEFAULT 'unmatched' CHECK (status IN ('unmatched','matched','ignored')),
+    receipt_id  INTEGER REFERENCES receipts(id),
+    source_file TEXT NOT NULL DEFAULT '',
+    imported_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_statements_status ON statements(status, date);
 
 -- Approval requests for L2 actions. Only a human may decide them.
 CREATE TABLE IF NOT EXISTS approvals (

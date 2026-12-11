@@ -2,11 +2,12 @@
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, breaker, curate, db, ingest, mcp_server, memory, paths, receipts, report, router, schedule, tasks,
+from . import (adapters, audit, breaker, curate, db, ingest, mcp_server, memory, paths, receipts, report, router, schedule, statements, tasks,
                usage, watch, worker)
 
 
@@ -203,6 +204,23 @@ def cmd_receipt(a, conn):
         print(path, "%d rows" % n)
 
 
+def cmd_statement(a, conn):
+    if a.sub == "import":
+        if not a.account:
+            sys.exit("--account is required (e.g. --account 楽天カード)")
+        with open(a.file, "rb") as f:
+            res = statements.import_csv(conn, f.read(), a.account, source_file=os.path.basename(a.file), actor=_actor(a))
+        res.update(statements.match(conn))
+        print(json.dumps(res, ensure_ascii=False))
+    elif a.sub == "match":
+        print(json.dumps(statements.match(conn), ensure_ascii=False))
+    elif a.sub == "list":
+        sql = "SELECT id, account, date, amount, status, receipt_id, description FROM statements"
+        where = " WHERE status='unmatched' AND amount < 0" if a.missing else ""
+        _print_rows(conn.execute(sql + where + " ORDER BY date DESC LIMIT 200").fetchall(),
+                    ["id", "account", "date", "amount", "status", "receipt_id", "description"])
+
+
 def cmd_agents(a, conn):
     print(json.dumps(adapters.available_agents(), ensure_ascii=False, indent=1))
 
@@ -310,6 +328,9 @@ def main(argv=None):
     x.add_argument("--max", type=int)
 
     sp.add_parser("agents", help="which AI CLIs are installed / enabled")
+    x = sp.add_parser("statement", help="bank / card CSV import and receipt matching (docs/09)")
+    x.add_argument("sub", choices=["import", "match", "list"]); x.add_argument("file", nargs="?")
+    x.add_argument("--account"); x.add_argument("--missing", action="store_true", help="outgoing rows without a receipt")
     x = sp.add_parser("receipt", help="receipt capture: scan inbox, confirm, export (docs/09)")
     x.add_argument("sub", choices=["scan", "list", "show", "confirm", "reject", "export"])
     x.add_argument("id", nargs="?", type=int); x.add_argument("--status"); x.add_argument("--month")
@@ -332,7 +353,7 @@ def main(argv=None):
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
      "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
-     "receipt": cmd_receipt}[a.cmd](a, conn)
+     "receipt": cmd_receipt, "statement": cmd_statement}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":

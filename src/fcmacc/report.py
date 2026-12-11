@@ -66,7 +66,9 @@ def daily(conn, now=None, hours=24):
     lines.append("共有メモリ %d件、未処理の会話 %d件" % (_count(conn, "SELECT count(*) FROM memory WHERE superseded_by IS NULL"), left))
 
     pend = _count(conn, "SELECT count(*) FROM receipts WHERE status IN ('suggested','new','error')")
-    lines += ["", "## レシート", "確認待ち %d件（`bin/fcmacc receipt list --status suggested`）" % pend]
+    miss = _count(conn, "SELECT count(*) FROM statements WHERE status='unmatched' AND amount < 0")
+    lines += ["", "## レシート・明細", "レシートの確認待ち %d件（`bin/fcmacc receipt list --status suggested`）" % pend,
+              "レシートが見つからない出金 %d件（`bin/fcmacc statement list --missing`）" % miss]
 
     ok, msg = audit.verify(conn)
     lines += ["", "## 監査ログ", ("正常" if ok else "**異常**") + "（%s）" % msg, ""]
