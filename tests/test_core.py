@@ -132,6 +132,9 @@ class TestAgents(unittest.TestCase):
             adapters._check(adapters.build_gemini("x") [:-2] + ["--yolo", "--prompt", "x"], pol)
         with self.assertRaises(adapters.PolicyError):
             adapters._check(["gemini", "-y", "x"], pol)
+        self.assertIn("plan", adapters.build_gemini("x"))
+        with self.assertRaises(adapters.PolicyError):
+            adapters._check(adapters.build_gemini("x", approval="yolo"), pol)
 
     def test_disabled_agents_are_skipped_and_refused(self):
         routes = router.load_routes()

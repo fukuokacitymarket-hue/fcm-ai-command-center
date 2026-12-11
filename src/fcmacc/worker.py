@@ -186,7 +186,7 @@ def call_agent(conn, route, prompt, cwd, task_id, cfg, write, actor):
         elif agent in ("gemini", "local"):
             res = adapters.run(conn, agent, prompt, model=route.get("model"), effort=route.get("effort"),
                                cwd=cwd, task_id=task_id, live=True, timeout=cfg["task_timeout_seconds"],
-                               actor=actor, sandbox="on")
+                               actor=actor, sandbox="on", permission_mode="auto_edit" if write else "plan")
         else:
             res = adapters.run(conn, "codex", prompt, model=route.get("model"), effort=route.get("effort"),
                                cwd=cwd, task_id=task_id, live=True, timeout=cfg["task_timeout_seconds"],

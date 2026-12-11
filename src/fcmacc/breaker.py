@@ -23,7 +23,8 @@ MAX_COOLDOWN = 12 * 3600
 
 _QUOTA_RE = re.compile(r"usage limit|rate[ _-]?limit|limit reached|limit_reached|quota|too many requests|"
                        r"\b429\b|weekly limit|out of credits|insufficient credits", re.I)
-_AUTH_RE = re.compile(r"not logged in|please run /login|\b401\b|unauthori[sz]ed|login required", re.I)
+_AUTH_RE = re.compile(r"not logged in|please run /login|\b401\b|unauthori[sz]ed|login required|"
+                      r"set an auth method", re.I)
 
 
 def _key(agent):

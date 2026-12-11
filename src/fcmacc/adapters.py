@@ -108,8 +108,9 @@ def resolve_gemini_cli():
     return shutil.which("gemini") or ""
 
 
-def build_gemini(prompt, model=None, sandbox=True):
-    argv = [resolve_gemini_cli() or "gemini", "--output-format", "json", "--approval-mode", "default"]
+def build_gemini(prompt, model=None, sandbox=True, approval="plan"):
+    """approval: plan (read-only, default), default, or auto_edit (edits only). yolo is forbidden by policy."""
+    argv = [resolve_gemini_cli() or "gemini", "--output-format", "json", "--approval-mode", approval]
     if sandbox:
         argv.append("--sandbox")
     if model:
@@ -160,7 +161,8 @@ def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, li
         argv = build_codex(prompt, model, effort, cwd, sandbox=sandbox or policy["codex"]["default_sandbox"],
                            out_file=codex_out)
     elif agent == "gemini":
-        argv = build_gemini(prompt, model, sandbox=sandbox != "off")
+        argv = build_gemini(prompt, model, sandbox=sandbox != "off",
+                            approval=permission_mode if permission_mode in ("plan", "default", "auto_edit") else "plan")
     elif agent == "local":
         argv = ["local-http", "--model", str(model or agent_config("local").get("model")), prompt]
     elif agent == "claude":

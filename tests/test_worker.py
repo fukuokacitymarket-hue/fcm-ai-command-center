@@ -89,6 +89,7 @@ class TestBreaker(Base):
         self.assertAlmostEqual(u2 - now, 2 * (u1 - now), delta=1)
         self.assertEqual(breaker.classify_failure("Claude usage limit reached, resets 5pm"), "quota")
         self.assertEqual(breaker.classify_failure("Not logged in · Please run /login"), "auth")
+        self.assertEqual(breaker.classify_failure("Please set an Auth method in your settings.json"), "auth")
         self.assertIsNone(breaker.classify_failure("SyntaxError"))
 
 
