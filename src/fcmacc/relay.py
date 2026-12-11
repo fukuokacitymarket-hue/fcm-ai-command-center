@@ -106,7 +106,7 @@ def import_verdicts(conn, text, reviewer="muse", actor=None):
         if not t or t["status"] != "review":
             res["ignored"].append(v["task"])
             continue
-        if t["claimed_by"] == reviewer:
+        if tasks.same_vendor(t["claimed_by"], reviewer):
             res["ignored"].append(v["task"])  # no self-review
             continue
         conn.execute("UPDATE tasks SET reviewer=? WHERE id=?", (reviewer, v["task"]))

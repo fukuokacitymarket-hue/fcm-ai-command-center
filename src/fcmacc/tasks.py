@@ -107,12 +107,26 @@ def submit_for_review(conn, task_id, worker, result, handoff, reviewer):
               task_id=task_id)
 
 
+VENDORS = {"claude": "anthropic", "anthropic": "anthropic", "codex": "openai", "chatgpt": "openai", "gpt": "openai",
+           "openai": "openai", "gemini": "google", "google": "google", "muse": "meta", "meta": "meta"}
+
+
+def vendor_of(agent):
+    """'claude:session' / 'claude:opus-5.5' / 'claude' -> 'anthropic'; unknown names stand for themselves."""
+    name = (agent or "").strip().lower().split(":", 1)[0]
+    return VENDORS.get(name, name)
+
+
+def same_vendor(a, b):
+    return bool(a) and bool(b) and vendor_of(a) == vendor_of(b)
+
+
 def review(conn, task_id, reviewer, accept, notes=""):
     t = get(conn, task_id)
     if t["reviewer"] and t["reviewer"] != reviewer:
         raise ValueError("task #%d is assigned to reviewer %s" % (task_id, t["reviewer"]))
-    if t["claimed_by"] == reviewer:
-        raise ValueError("self-review is not allowed")
+    if same_vendor(t["claimed_by"], reviewer):
+        raise ValueError("self-review is not allowed (%s reviewing work by %s)" % (reviewer, t["claimed_by"]))
     status = "done" if accept else "queued"
     conn.execute("UPDATE tasks SET status=?, updated_at=? WHERE id=?", (status, time.time(), task_id))
     audit.log(conn, reviewer, "task.reviewed", "task #%d %s" % (task_id, "accepted" if accept else "rejected"),

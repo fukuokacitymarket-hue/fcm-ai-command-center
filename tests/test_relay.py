@@ -70,6 +70,20 @@ class TestRelay(unittest.TestCase):
         self.assertEqual(relay.parse_verdicts("判定できませんでした"), [])
         self.assertEqual(relay.parse_verdicts('[{"task": "x", "accept": true}]'), [])
 
+    def test_same_vendor_counts_as_self_review(self):
+        self.assertEqual(tasks.vendor_of("claude:session"), "anthropic")
+        self.assertEqual(tasks.vendor_of("Codex"), "openai")
+        self.assertEqual(tasks.vendor_of("muse"), "meta")
+        self.assertEqual(tasks.vendor_of("local"), "local")
+        self.assertFalse(tasks.same_vendor("", "claude"))
+        res = relay.import_verdicts(self.conn, '[{"task": %d, "accept": true}]' % self.a, reviewer="claude")
+        self.assertEqual(res["ignored"], [self.a])                      # claude:session's work, claude reviewer
+        self.conn.execute("UPDATE tasks SET reviewer='claude:opus-5.5' WHERE id=?", (self.b,))
+        with self.assertRaises(ValueError):
+            tasks.review(self.conn, self.b, "claude:opus-5.5", True)
+        self.assertEqual(relay.import_verdicts(self.conn, '[{"task": %d, "accept": true}]' % self.a)["accepted"],
+                         [self.a])                                       # muse is another vendor
+
 
 if __name__ == "__main__":
     unittest.main()
