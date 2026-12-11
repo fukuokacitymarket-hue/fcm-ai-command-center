@@ -98,6 +98,54 @@ def _rework(conn, t, actor, why):
     tasks.fail(conn, t["id"], actor, "取り込み不可のため作り直し：" + why)
 
 
+RESOLVED_MARK = "衝突を解消"
+CONFLICT_MARKERS = re.compile(r"^(<{7}|>{7})( |$)", re.M)
+
+
+def resolve_prompt(t, files):
+    return """作業用ブランチ task/%d に最新の main を取り込んだところ、次のファイルで衝突しました：%s
+
+タスク #%d「%s」の変更と、main 側の変更の両方を活かして、衝突マーカー（<<<<<<< ======= >>>>>>>）をすべて解消してください。
+- 衝突したファイル以外は変えない。新しい機能は足さない。
+- どちらかの変更を黙って捨てない。両立できないときは main 側を残し、最後の行に「両立できない：理由」と書く。
+- git のコミットはしない（こちらで行う）。
+- 最後に、何をどう解消したかを3行以内で書く。
+""" % (t["id"], "、".join(files), t["id"], t["title"])
+
+
+def _try_resolve(conn, t, cfg, path, actor):
+    """Let an agent other than the reviewer resolve a merge conflict in the task worktree.
+
+    Returns a short failure reason, or None when the merge commit is made and the tests pass
+    (the task then goes back to review, because its code changed)."""
+    files = [f for f in _git(["diff", "--name-only", "--diff-filter=U"], path).splitlines() if f]
+    resolver = "codex" if t["reviewer"] == "claude" else "claude"
+    if not files or breaker.is_open(conn, resolver):
+        return "衝突の解消を試せない（%s）" % ("対象なし" if not files else resolver + " が利用枠で停止中")
+    text, failure, _res = call_agent(conn, {"agent": resolver, "effort": "medium"}, resolve_prompt(t, files),
+                                     path, t["id"], cfg, True, actor)
+    if failure:
+        return "衝突の解消に失敗（%s: %s）" % (resolver, failure)
+    left = [f for f in files if (path / f).exists() and CONFLICT_MARKERS.search(
+        (path / f).read_text(encoding="utf-8", errors="replace"))]
+    if left or "両立できない" in text:
+        return "衝突が残った：" + ("、".join(left) or text.strip().splitlines()[-1][:200])
+    _git(["add", "-A"], path)
+    if _git(["diff", "--name-only", "--diff-filter=U"], path).strip():
+        return "衝突が残った"
+    _git(["commit", "-q", "--no-edit"], path)
+    test = subprocess.run(cfg.get("merge_test_cmd", ["python3", "-m", "unittest", "discover", "-s", "tests"]),
+                          cwd=str(path), capture_output=True, text=True, timeout=1200)
+    if test.returncode != 0:
+        return "衝突解消後のテストが不合格：" + (test.stderr or test.stdout)[-300:]
+    note = "%s（%s）：%s。再レビュー待ち" % (RESOLVED_MARK, resolver, "、".join(files))
+    conn.execute("UPDATE tasks SET status='review', merge_note=?, updated_at=? WHERE id=?",
+                 (note[:500], time.time(), t["id"]))
+    audit.log(conn, actor, "task.conflict_resolved", "task #%d: merge conflict resolved by %s (%s), back to review"
+              % (t["id"], resolver, ", ".join(files)[:200]), task_id=t["id"])
+    return None
+
+
 def merge_one(conn, t, cfg, actor):
     """Merge an accepted task branch into main and push, only if the merged tree passes the tests.
 
@@ -114,8 +162,15 @@ def merge_one(conn, t, cfg, actor):
     target = "%s/%s" % (remote, base)
     if subprocess.run(["git", "merge", "-q", "--no-edit", "-m", "Merge %s (reviewed by %s)" % (branch, t["reviewer"]),
                        target], cwd=str(path), capture_output=True).returncode != 0:
+        # one resolution attempt per task: a second conflict after a resolution means redo from scratch
+        if cfg.get("resolve_conflicts", True) and RESOLVED_MARK not in (t["merge_note"] or ""):
+            why = _try_resolve(conn, t, cfg, path, actor)
+            if why is None:
+                return "resolved"
+        else:
+            why = "最新のmainと衝突"
         _git(["merge", "--abort"], path, check=False)
-        _rework(conn, t, actor, "最新のmainと衝突")
+        _rework(conn, t, actor, why if "衝突" in why else "最新のmainと衝突：" + why)
         return "conflict"
     test = subprocess.run(cfg.get("merge_test_cmd", ["python3", "-m", "unittest", "discover", "-s", "tests"]),
                           cwd=str(path), capture_output=True, text=True, timeout=1200)

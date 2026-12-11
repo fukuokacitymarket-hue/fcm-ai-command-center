@@ -161,18 +161,54 @@ class TestAutoMerge(Base):
         self.assertIn("テストが不合格", t["merge_note"])
         self.assertNotIn("task", self.origin_log())
 
-    def test_conflict_with_newer_main_requeues(self):
-        tid = tasks.add(self.conn, "作業", "")
-        self.fake()
-        worker.run(self.conn, live=True, max_tasks=1)
+    def conflicting_main(self):
         (paths.ROOT / "out.txt").write_text("someone else\n")   # main changes the same file meanwhile
         git(paths.ROOT, "add", "-A")
         git(paths.ROOT, "commit", "-q", "-m", "other")
         git(paths.ROOT, "push", "-q", "origin", "main")
+
+    def test_conflict_with_newer_main_requeues_when_resolution_is_off(self):
+        self.cfg["resolve_conflicts"] = False
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)
+        self.conflicting_main()
         out = worker.run(self.conn, live=True, max_tasks=1)
         self.assertIn({"task": tid, "merge": "conflict"}, out["steps"])
         self.assertIn({"task": tid, "result": "submitted"}, out["steps"])
         self.assertIn("衝突", tasks.get(self.conn, tid)["merge_note"])
+
+    def test_conflict_is_resolved_then_reviewed_again_and_merged(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()                                    # the fake agent rewrites out.txt: conflict gone
+        worker.run(self.conn, live=True, max_tasks=1)  # exec (claude) -> review by codex
+        self.conflicting_main()
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        self.assertIn({"task": tid, "merge": "resolved"}, out["steps"])
+        t = tasks.get(self.conn, tid)
+        self.assertEqual((t["status"], t["attempts"]), ("review", 1))      # not redone from scratch
+        self.assertIn("衝突を解消（claude）", t["merge_note"])
+        self.assertIn("衝突しました", self.prompts[-1])
+        out = worker.run(self.conn, live=True, max_tasks=1)                 # re-review -> merge
+        self.assertIn({"task": tid, "merge": "merged"}, out["steps"])
+        self.assertIn("task #%d" % tid, self.origin_log())
+
+    def test_unresolved_conflict_falls_back_to_redo(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)
+        self.conflicting_main()
+        fake = adapters.run
+
+        def lazy(conn, agent, prompt, **kw):           # the resolver leaves the markers in place
+            if "衝突しました" in prompt:
+                return {"returncode": 0, "stdout": json.dumps({"result": "できませんでした"}), "stderr": ""}
+            return fake(conn, agent, prompt, **kw)
+        adapters.run = lazy
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        self.assertIn({"task": tid, "merge": "conflict"}, out["steps"])
+        self.assertIn("衝突が残った", tasks.get(self.conn, tid)["merge_note"])
+        self.assertEqual(tasks.get(self.conn, tid)["attempts"], 2)
 
     def test_rejection_requeues_with_notes(self):
         tid = tasks.add(self.conn, "作業", "")
