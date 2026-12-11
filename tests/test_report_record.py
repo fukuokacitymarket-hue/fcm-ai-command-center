@@ -50,6 +50,21 @@ class TestTrackRecord(unittest.TestCase):
         text, _ = report.daily(self.conn, now=time.time() + 8 * 86400)
         self.assertIn("## 実績（直近7日、実装担当ごと）\nなし", text)
 
+    def test_verdict_comes_from_detail_with_fallback_for_old_events(self):
+        a = tasks.add(self.conn, "A", "")
+        self.submit(a, "claude")
+        tasks.review(self.conn, a, "codex", True, "良い")
+        row = self.conn.execute("SELECT detail FROM events WHERE kind='task.reviewed'").fetchone()
+        self.assertIn('"accept": true', row["detail"])
+        b = tasks.add(self.conn, "B", "")
+        self.submit(b, "claude")
+        # an old-style event (no accept in detail) and one whose summary wording changed
+        audit.log(self.conn, "codex", "task.reviewed", "task #%d rejected" % b, task_id=b, detail={"notes": "x"})
+        audit.log(self.conn, "codex", "task.reviewed", "task #%d: 判定済み" % b, task_id=b,
+                  detail={"notes": "y", "accept": True})
+        self.assertEqual(report.track_record(self.conn)["claude"]["合格"], 2)
+        self.assertEqual(report.track_record(self.conn)["claude"]["不合格"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

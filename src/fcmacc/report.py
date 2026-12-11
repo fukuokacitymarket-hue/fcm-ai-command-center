@@ -24,6 +24,15 @@ def _commit_of(note):
 RECORD_KINDS = {"task.review_requested": "提出", "task.reviewed": None, "task.merged": "取り込み", "task.fail": "失敗"}
 
 
+def _accepted(event):
+    """The verdict of a task.reviewed event: detail.accept (since 12/12); older events fall back to the summary."""
+    try:
+        accept = json.loads(event["detail"] or "{}").get("accept")
+    except ValueError:
+        accept = None
+    return accept if isinstance(accept, bool) else event["summary"].endswith("accepted")
+
+
 def track_record(conn, now=None, days=7):
     """Per implementing agent over the last `days`: submitted, accepted, rejected, merged, failed.
 
@@ -33,7 +42,7 @@ def track_record(conn, now=None, days=7):
     since = now - days * 86400
     last_by = {}
     stats = {}
-    rows = conn.execute("SELECT ts, actor, kind, task_id, summary FROM events WHERE kind IN (%s) AND task_id IS NOT NULL "
+    rows = conn.execute("SELECT ts, actor, kind, task_id, summary, detail FROM events WHERE kind IN (%s) AND task_id IS NOT NULL "
                         "ORDER BY id" % ",".join("?" * len(RECORD_KINDS)), list(RECORD_KINDS)).fetchall()
     for e in rows:
         if e["kind"] == "task.review_requested":
@@ -41,7 +50,7 @@ def track_record(conn, now=None, days=7):
         if e["ts"] < since:
             continue
         who = last_by.get(e["task_id"], e["actor"])
-        col = RECORD_KINDS[e["kind"]] or ("合格" if e["summary"].endswith("accepted") else "不合格")
+        col = RECORD_KINDS[e["kind"]] or ("合格" if _accepted(e) else "不合格")
         s = stats.setdefault(who, dict.fromkeys(("提出", "合格", "不合格", "取り込み", "失敗"), 0))
         s[col] += 1
     return stats

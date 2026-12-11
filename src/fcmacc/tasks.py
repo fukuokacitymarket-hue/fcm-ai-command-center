@@ -130,7 +130,7 @@ def review(conn, task_id, reviewer, accept, notes=""):
     status = "done" if accept else "queued"
     conn.execute("UPDATE tasks SET status=?, updated_at=? WHERE id=?", (status, time.time(), task_id))
     audit.log(conn, reviewer, "task.reviewed", "task #%d %s" % (task_id, "accepted" if accept else "rejected"),
-              task_id=task_id, detail={"notes": notes})
+              task_id=task_id, detail={"notes": notes, "accept": bool(accept)})
 
 
 def complete(conn, task_id, worker, result="", handoff=""):
