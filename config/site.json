@@ -1,0 +1,8 @@
+{
+  "_note": "Official FCM site, read-only. Pages are re-read when mail triage runs and the copy is older than 20h (docs/12-site-rules.md).",
+  "base": "https://fukuokacitymarket.com/",
+  "start_pages": ["/", "/events/", "/faq/", "/cancel-policy/", "/payment-guide/", "/terms/", "/service-terms/", "/tokushoho/", "/about/"],
+  "exclude_prefixes": ["/wp-admin", "/wp-json", "/wp-content", "/wp-includes", "/feed", "/comments", "/login", "/mypage", "/contact", "/privacy", "/news/page", "/tag/", "/author/", "/category/"],
+  "max_pages": 60,
+  "delay": 1.0
+}

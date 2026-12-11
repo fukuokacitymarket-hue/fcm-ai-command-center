@@ -396,6 +396,9 @@ def nightly(conn, actor="scheduler", limit=None):
         streak = 0
         out["summarized"] += 1
         out["memories"] += len(res.get("memory_ids", []))
+    if cfg.get("curate_pairs", 0) and streak < 3:
+        from . import curate
+        out["curate"] = curate.run(conn, cfg, cfg["curate_pairs"], actor="claude:curate")
     out["deduped"] = len(memory.dedup(conn, actor=actor))
     out["exported"] = memory.export_markdown(conn, paths.RECORDS_DIR / "knowledge")
     out["committed"] = commit_knowledge(paths.ROOT)

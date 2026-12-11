@@ -1,9 +1,22 @@
 {
-  "_doc": "Unattended worker (src/fcmacc/worker.py, docs/08-autonomous-worker.md). Never pushes or merges; L2 is never claimed.",
+  "_doc": "Unattended worker (src/fcmacc/worker.py, docs/08-autonomous-worker.md). L2 is never claimed. A task branch is merged into main and pushed only after a cross-vendor review passed AND the merged tree passes the tests (docs/05 L1).",
   "live_allowed": true,
-  "risks": ["L0", "L1"],
+  "risks": [
+    "L0",
+    "L1"
+  ],
   "max_tasks_per_run": 3,
   "task_timeout_seconds": 2400,
   "base_branch": "main",
-  "claude_permission_mode": "acceptEdits"
+  "claude_permission_mode": "acceptEdits",
+  "auto_merge": true,
+  "remote": "origin",
+  "merge_test_cmd": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests"
+  ]
 }

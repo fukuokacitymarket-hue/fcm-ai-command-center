@@ -10,7 +10,7 @@ stdout carries protocol messages only; diagnostics go to stderr.
 import json
 import sys
 
-from . import __version__, audit, memory, paths, tasks
+from . import __version__, audit, memory, paths, sitekb, tasks
 
 DEFAULT_PROTOCOL = "2025-06-18"
 
@@ -21,6 +21,14 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "query": {"type": "string", "description": "words to find (3+ chars uses full-text search)"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}},
+         "required": ["query"]}},
+    {"name": "site_search",
+     "description": "Search the FCM official site (FAQ, cancellation policy, payment guide, terms, event recruitment "
+                    "pages). The authoritative source for rules told to vendors and visitors. Every passage has its URL. "
+                    "All words must match; use short words such as 雨天, 振替, キャンセル, 搬入.",
+     "inputSchema": {"type": "object", "properties": {
+         "query": {"type": "string", "description": "one or more words separated by spaces"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8}},
          "required": ["query"]}},
     {"name": "memory_add",
      "description": "Add a decision, fact, lesson, preference, reference or note to the shared memory. "
@@ -65,6 +73,12 @@ def call_tool(conn, name, args):
             raise ToolError("query is required")
         rows = memory.search(conn, q, int(args.get("limit", 10)))
         return [_row(r, ["id", "kind", "title", "body", "source", "author", "confidence", "observed_at"]) for r in rows]
+    if name == "site_search":
+        q = str(args.get("query", "")).strip()
+        if not q:
+            raise ToolError("query is required")
+        rows = sitekb.search(conn, q, int(args.get("limit", 8)))
+        return [_row(r, ["url", "title", "heading", "text"]) for r in rows]
     if name == "memory_add":
         for k in ("title", "body", "source", "author"):
             if not str(args.get(k, "")).strip():

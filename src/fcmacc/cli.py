@@ -2,11 +2,12 @@
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, breaker, db, ingest, mcp_server, memory, paths, report, router, schedule, tasks,
+from . import (adapters, audit, autopilot, breaker, curate, db, ingest, mail, mcp_server, memory, paths, disk, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
                usage, watch, worker)
 
 
@@ -44,6 +45,62 @@ def cmd_task(a, conn):
         tasks.fail(conn, a.id, _actor(a), a.error)
     elif a.sub == "show":
         print(json.dumps(dict(tasks.get(conn, a.id)), ensure_ascii=False, indent=1))
+    elif a.sub == "start":
+        path, branch = autopilot.start_task(conn, a.id, _actor(a))
+        print("work in %s (branch %s)" % (path, branch))
+    elif a.sub == "submit":
+        ok, msg = autopilot.submit_task(conn, a.id, _actor(a), a.summary or "")
+        print(("OK " if ok else "NOT SUBMITTED: ") + msg)
+        if not ok:
+            raise SystemExit(1)
+
+
+def cmd_goal(a, conn):
+    if a.sub == "set":
+        ids = [int(x) for x in a.tasks.split(",")] if a.tasks else None
+        print(json.dumps(autopilot.set_goal(conn, a.text or "", ids, actor=_actor(a)), ensure_ascii=False))
+    elif a.sub == "clear":
+        autopilot.clear_goal(conn, _actor(a), "cleared by command")
+        print("cleared")
+    else:
+        g = autopilot.get_goal(conn)
+        print(json.dumps(g, ensure_ascii=False) if g else "no goal")
+        for t in autopilot.goal_tasks(conn, g):
+            print("#%d [%s] %s" % (t["id"], t["status"], t["title"]))
+
+
+def cmd_hook(a, conn):
+    """Claude Code hooks (project .claude/settings.json). Never raise: a broken hook must not trap a session."""
+    import sys
+    try:
+        event = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        event = {}
+    try:
+        if a.event == "stop":
+            out = autopilot.stop_hook(conn, event)
+            if out:
+                print(json.dumps(out, ensure_ascii=False))
+        elif a.event == "session-start":
+            ctx = autopilot.session_context(conn, source=event.get("source", ""))
+            if ctx:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                                         "additionalContext": ctx}}, ensure_ascii=False))
+        elif a.event == "pre-compact":
+            if not os.environ.get("FCMACC_NO_AUTOPILOT"):
+                print(autopilot.compact_instructions(conn))
+        elif a.event == "task-completed":
+            if os.environ.get("FCMACC_NO_AUTOPILOT"):
+                return
+            ok, tail = autopilot.run_verify(autopilot.load_config())
+            if not ok:
+                sys.stderr.write("完成条件（テスト）が不合格です。直してから完了にしてください：%s\n%s"
+                                 % (event.get("task_subject", ""), tail))
+                raise SystemExit(2)
+    except SystemExit:
+        raise
+    except Exception as e:  # noqa: BLE001
+        audit.log(conn, "autopilot", "autopilot.hook_error", "%s: %s" % (a.event, str(e)[:300]))
 
 
 def cmd_log(a, conn):
@@ -63,6 +120,13 @@ def cmd_memory(a, conn):
     if a.sub == "dedup":
         pairs = memory.dedup(conn, a.threshold, actor=a.actor or "claude:dedup", apply=not a.dry_run)
         print("%d near-duplicates %s" % (len(pairs), "found" if a.dry_run else "superseded"))
+        return
+    if a.sub == "curate":
+        if a.dry_run:
+            for o, n in curate.candidates(conn, a.max):
+                print("#%d %s  ->  #%d %s" % (o["id"], o["title"], n["id"], n["title"]))
+            return
+        print(json.dumps(curate.run(conn, ingest.load_config(), a.max, actor=a.actor or "claude:curate"), ensure_ascii=False))
         return
     if a.sub == "export":
         print(json.dumps(memory.export_markdown(conn, paths.RECORDS_DIR / "knowledge"), ensure_ascii=False))
@@ -172,7 +236,117 @@ def cmd_worker(a, conn):
         print("closed", a.agent)
 
 
+def cmd_receipt(a, conn):
+    if a.sub == "scan":
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), json.dumps(receipts.scan(conn, actor=a.actor or "claude:receipts"),
+                                                            ensure_ascii=False))
+    elif a.sub == "list":
+        sql = "SELECT id, status, date, vendor, total, account, confidence FROM receipts"
+        rows = conn.execute(sql + (" WHERE status=?" if a.status else "") + " ORDER BY id DESC LIMIT 100",
+                            (a.status,) if a.status else ()).fetchall()
+        _print_rows(rows, ["id", "status", "date", "vendor", "total", "account", "confidence"])
+    elif a.sub == "show":
+        r = conn.execute("SELECT * FROM receipts WHERE id=?", (a.id,)).fetchone()
+        print(json.dumps(dict(r), ensure_ascii=False, indent=1) if r else "not found")
+    elif a.sub == "confirm":
+        receipts.confirm(conn, a.id, _actor(a), date=a.date, vendor=a.vendor, total=a.total, tax=a.tax,
+                         account=a.account, memo=a.memo)
+        print("confirmed", a.id)
+    elif a.sub == "reject":
+        receipts.reject(conn, a.id, _actor(a), a.memo or "")
+        print("rejected", a.id)
+    elif a.sub == "export":
+        path, n = receipts.export_month(conn, a.month or time.strftime("%Y-%m"))
+        print(path, "%d rows" % n)
+
+
+def cmd_statement(a, conn):
+    if a.sub == "import":
+        if not a.account:
+            sys.exit("--account is required (e.g. --account 楽天カード)")
+        with open(a.file, "rb") as f:
+            res = statements.import_csv(conn, f.read(), a.account, source_file=os.path.basename(a.file), actor=_actor(a))
+        res.update(statements.match(conn))
+        print(json.dumps(res, ensure_ascii=False))
+    elif a.sub == "match":
+        print(json.dumps(statements.match(conn), ensure_ascii=False))
+    elif a.sub == "list":
+        sql = "SELECT id, account, date, amount, status, receipt_id, description FROM statements"
+        where = " WHERE status='unmatched' AND amount < 0" if a.missing else ""
+        _print_rows(conn.execute(sql + where + " ORDER BY date DESC LIMIT 200").fetchall(),
+                    ["id", "account", "date", "amount", "status", "receipt_id", "description"])
+
+
+def cmd_mail(a, conn):
+    if a.sub == "triage":
+        cfg = mail.load_config()
+        if a.no_drafts:
+            cfg["create_drafts"] = False
+        if a.max:
+            cfg["max_threads"] = a.max
+        live = False if a.dry_run else None
+        print(time.strftime("%Y-%m-%d %H:%M:%S"),
+              json.dumps(mail.triage(conn, cfg, live=live, actor=a.actor or "claude:mail"), ensure_ascii=False))
+    elif a.sub == "list":
+        where = " WHERE status='open'" if a.open else ""
+        rows = conn.execute("SELECT id, date, priority, category, draft, sender, subject, summary FROM mail_items" + where +
+                            " ORDER BY CASE priority WHEN '高' THEN 0 WHEN '中' THEN 1 ELSE 2 END, id DESC LIMIT 100").fetchall()
+        _print_rows(rows, ["id", "date", "priority", "category", "draft", "sender", "subject", "summary"])
+    elif a.sub == "done":
+        conn.execute("UPDATE mail_items SET status='done' WHERE id=?", (a.id,))
+        print("done", a.id)
+
+
+def cmd_site(a, conn):
+    if a.sub == "refresh":
+        print(json.dumps(sitekb.refresh(conn, actor=a.actor or "scheduler"), ensure_ascii=False))
+    elif a.sub == "search":
+        for r in sitekb.search(conn, " ".join(a.words), a.limit):
+            print("== %s ｜ %s\n%s\n%s\n" % (r["title"], r["heading"], r["url"], r["text"][:400]))
+    elif a.sub == "pages":
+        _print_rows(conn.execute("SELECT url, title, chars, datetime(fetched_at,'unixepoch','localtime') AS fetched "
+                                 "FROM site_pages ORDER BY url").fetchall(), ["url", "title", "chars", "fetched"])
+
+
+def cmd_disk(a, conn):
+    if a.sub == "status":
+        cfg = disk.load_config()
+        print("free %.1fGB" % (disk.free_bytes() / disk.GB), disk.alerts(cfg) or "")
+    elif a.sub == "plan":
+        mpath, _j, data = disk.plan(conn, actor=a.actor or "claude:disk")
+        print(mpath.read_text(encoding="utf-8"))
+    elif a.sub == "request":
+        print("approval #%d requested (decide: bin/fcmacc --actor human:<name> approval approve <id>)"
+              % disk.request(conn, actor=a.actor or "claude:disk"))
+    elif a.sub == "apply":
+        print(json.dumps(disk.apply(conn, a.id, actor=a.actor or "claude:disk"), ensure_ascii=False))
+
+
+def cmd_approval(a, conn):
+    if a.sub == "list":
+        _print_rows(conn.execute("SELECT id, status, task_id, requested_by, decided_by, action, reason FROM approvals "
+                                 "ORDER BY id DESC LIMIT 30").fetchall(),
+                    ["id", "status", "task_id", "requested_by", "decided_by", "action", "reason"])
+    else:
+        tasks.decide_approval(conn, a.id, a.sub == "approve", a.actor or "")
+        print(a.sub, a.id)
+
+
+def cmd_agents(a, conn):
+    print(json.dumps(adapters.available_agents(), ensure_ascii=False, indent=1))
+
+
 def cmd_report(a, conn):
+    if a.brief:
+        kind = "evening" if a.evening else "morning"
+        if a.notify:
+            if kind == "morning":
+                report.write_and_notify(conn, notifier=lambda t, m: None, actor=a.actor or "scheduler")
+            path, used_ai = secretary.write_and_notify(conn, kind, actor=a.actor or "scheduler")
+            print(path, "ai" if used_ai else "plain")
+        else:
+            print(secretary.brief(conn, kind)[0])
+        return
     if a.notify:
         path, short = report.write_and_notify(conn, actor=a.actor or "scheduler")
         print(path, short)
@@ -193,8 +367,22 @@ def cmd_run(a, conn):
 
 def cmd_backup(a, conn):
     if a.sub == "now":
-        print("backup:", db.backup(conn))
-        audit.log(conn, _actor(a), "system.backup", "database backup created")
+        dest = db.backup(conn)
+        ok, d = db.drill(dest, conn)
+        print("backup:", dest, "| restore drill:", "OK" if ok else "FAILED", json.dumps(d["counts"]))
+        audit.log(conn, _actor(a), "system.backup", "database backup created, restore drill %s" % ("ok" if ok else "FAILED"),
+                  detail=d)
+        if not ok:
+            watch.notify_macos("FCM AI Command Center", "バックアップの復元訓練に失敗しました: %s" % dest.name)
+            sys.exit(1)
+    elif a.sub == "drill":
+        files = sorted(paths.BACKUP_DIR.glob("fcmacc-*.db"))
+        src = a.file or (files[-1] if files else None)
+        if not src:
+            sys.exit("no backup found")
+        ok, d = db.drill(src, conn)
+        print(json.dumps({"ok": ok, **d}, ensure_ascii=False, indent=1))
+        sys.exit(0 if ok else 1)
     elif a.sub == "restore":
         db.restore(a.file)
         print("restored from", a.file)
@@ -224,6 +412,15 @@ def main(argv=None):
     x = ts.add_parser("review"); x.add_argument("id", type=int); x.add_argument("--accept", action="store_true"); x.add_argument("--notes")
     x = ts.add_parser("fail"); x.add_argument("id", type=int); x.add_argument("error")
     x = ts.add_parser("show"); x.add_argument("id", type=int)
+    x = ts.add_parser("start", help="claim a task in this session and prepare its worktree (docs/14)")
+    x.add_argument("id", type=int)
+    x = ts.add_parser("submit", help="run the completion tests in the worktree, commit, send to cross-vendor review")
+    x.add_argument("id", type=int); x.add_argument("--summary")
+    x = sp.add_parser("goal", help="autopilot goal for interactive sessions (docs/14)")
+    x.add_argument("sub", choices=["set", "clear", "status"]); x.add_argument("text", nargs="?")
+    x.add_argument("--tasks", help="comma-separated task ids (default: all open L0/L1)")
+    x = sp.add_parser("hook", help="Claude Code hook entry point (reads the event JSON on stdin)")
+    x.add_argument("event", choices=["stop", "session-start", "pre-compact", "task-completed"])
 
     x = sp.add_parser("log"); x.add_argument("kind"); x.add_argument("summary"); x.add_argument("--task", type=int)
 
@@ -235,6 +432,8 @@ def main(argv=None):
     x = ms.add_parser("search"); x.add_argument("query"); x.add_argument("--limit", type=int, default=10)
     x = ms.add_parser("dedup"); x.add_argument("--threshold", type=float, default=0.5); x.add_argument("--dry-run", action="store_true")
     ms.add_parser("export")
+    x = ms.add_parser("curate", help="let a small model mark entries replaced by newer ones")
+    x.add_argument("--max", type=int, default=50); x.add_argument("--dry-run", action="store_true")
 
     u = sp.add_parser("usage"); u.add_argument("sub", choices=["collect", "codex", "claude", "watch"]); u.add_argument("--days", type=int, default=7)
 
@@ -245,7 +444,7 @@ def main(argv=None):
     x.add_argument("--model"); x.add_argument("--effort"); x.add_argument("--cwd"); x.add_argument("--task", type=int)
     x.add_argument("--live", action="store_true", help="actually execute (default: dry-run)")
 
-    b = sp.add_parser("backup"); b.add_argument("sub", choices=["now", "restore"]); b.add_argument("--file")
+    b = sp.add_parser("backup"); b.add_argument("sub", choices=["now", "restore", "drill"]); b.add_argument("--file")
     sp.add_parser("recover")
 
     x = sp.add_parser("schedule"); x.add_argument("sub", choices=["install", "uninstall", "status", "show"])
@@ -258,8 +457,30 @@ def main(argv=None):
     x.add_argument("--live", action="store_true"); x.add_argument("--dry-run", action="store_true")
     x.add_argument("--max", type=int)
 
+    sp.add_parser("agents", help="which AI CLIs are installed / enabled")
+    x = sp.add_parser("disk", help="disk watch and approval-gated backup clean-up (docs/13)")
+    x.add_argument("sub", choices=["status", "plan", "request", "apply"]); x.add_argument("id", nargs="?", type=int)
+    x = sp.add_parser("approval", help="list / approve / reject L2 approvals (approve needs --actor human:<name>)")
+    x.add_argument("sub", choices=["list", "approve", "reject"]); x.add_argument("id", nargs="?", type=int)
+    x = sp.add_parser("site", help="official-site rule book: refresh / search / pages (docs/12)")
+    x.add_argument("sub", choices=["refresh", "search", "pages"]); x.add_argument("words", nargs="*")
+    x.add_argument("--limit", type=int, default=8)
+    x = sp.add_parser("mail", help="mail triage and reply drafts, never sends (docs/10)")
+    x.add_argument("sub", choices=["triage", "list", "done"]); x.add_argument("id", nargs="?", type=int)
+    x.add_argument("--dry-run", action="store_true"); x.add_argument("--no-drafts", action="store_true")
+    x.add_argument("--max", type=int); x.add_argument("--open", action="store_true")
+    x = sp.add_parser("statement", help="bank / card CSV import and receipt matching (docs/09)")
+    x.add_argument("sub", choices=["import", "match", "list"]); x.add_argument("file", nargs="?")
+    x.add_argument("--account"); x.add_argument("--missing", action="store_true", help="outgoing rows without a receipt")
+    x = sp.add_parser("receipt", help="receipt capture: scan inbox, confirm, export (docs/09)")
+    x.add_argument("sub", choices=["scan", "list", "show", "confirm", "reject", "export"])
+    x.add_argument("id", nargs="?", type=int); x.add_argument("--status"); x.add_argument("--month")
+    x.add_argument("--date"); x.add_argument("--vendor"); x.add_argument("--total", type=int); x.add_argument("--tax", type=int)
+    x.add_argument("--account"); x.add_argument("--memo")
     x = sp.add_parser("report", help="morning report of the last 24 hours")
     x.add_argument("--notify", action="store_true", help="write data/reports/<date>.md and notify on macOS")
+    x.add_argument("--brief", action="store_true", help="AI-written secretary brief (docs/11)")
+    x.add_argument("--evening", action="store_true", help="evening brief instead of morning")
 
     g = sp.add_parser("ingest", help="import past AI conversations (docs/07)")
     g.add_argument("sub", choices=["catalog", "stats", "list", "extract", "summarize", "nightly"])
@@ -270,11 +491,15 @@ def main(argv=None):
     g.add_argument("--live", action="store_true", help="summarize for real (needs owner-approved config)")
 
     a = p.parse_args(argv)
+    if a.cmd == "hook" and os.environ.get("FCMACC_NO_AUTOPILOT"):
+        return  # unattended runs (worker, ingest, mail): no autopilot, and no stray DB in a worktree
     conn = db.open_db()
     {"init": cmd_init, "task": cmd_task, "log": cmd_log, "audit": cmd_audit, "memory": cmd_memory,
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
-     "worker": cmd_worker, "report": cmd_report}[a.cmd](a, conn)
+     "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
+     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "approval": cmd_approval,
+     "goal": cmd_goal, "hook": cmd_hook}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":

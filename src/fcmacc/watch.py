@@ -12,7 +12,7 @@ import re
 import subprocess
 import time
 
-from . import audit, usage
+from . import audit, disk, usage
 
 STATE_KEY = "watch_state"
 NOTIFY_LEVELS = ("critical", "warn")
@@ -59,6 +59,10 @@ def _save_state(conn, state):
 def run(conn, notifier=notify_macos, now=None, actor="scheduler"):
     now = time.time() if now is None else now
     rl, _cl, alerts = usage.collect(conn, actor=actor, mirror=False)
+    try:
+        alerts = list(alerts) + disk.alerts(disk.load_config())
+    except (OSError, ValueError, KeyError):
+        pass
     should, state = decide(alerts, _load_state(conn), now)
     _save_state(conn, state)
     if should:

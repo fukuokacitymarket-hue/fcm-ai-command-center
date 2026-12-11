@@ -1,12 +1,13 @@
 """SQLite runtime store: schema, migrations, connection and online backup."""
 
+import os
 import sqlite3
 import time
 from pathlib import Path
 
 from . import paths
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -126,6 +127,93 @@ CREATE TABLE IF NOT EXISTS ingest_sources (
 );
 CREATE INDEX IF NOT EXISTS idx_ingest_status ON ingest_sources(status, tokens DESC);
 
+-- Receipts (phase 3): local OCR -> masked text -> AI-suggested entry -> human confirms.
+-- Images stay on this Mac; only masked OCR text is sent to the AI. Amounts are yen integers.
+CREATE TABLE IF NOT EXISTS receipts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    sha256      TEXT NOT NULL UNIQUE,
+    file        TEXT NOT NULL,
+    ocr_text    TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'new'
+                CHECK (status IN ('new','suggested','confirmed','rejected','error')),
+    date        TEXT NOT NULL DEFAULT '',
+    vendor      TEXT NOT NULL DEFAULT '',
+    total       INTEGER,
+    tax         INTEGER,
+    tax_rate    TEXT NOT NULL DEFAULT '',
+    payment     TEXT NOT NULL DEFAULT '',
+    account     TEXT NOT NULL DEFAULT '',
+    invoice_no  TEXT NOT NULL DEFAULT '',
+    memo        TEXT NOT NULL DEFAULT '',
+    confidence  TEXT NOT NULL DEFAULT '',
+    suggested_by TEXT NOT NULL DEFAULT '',
+    confirmed_by TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  REAL NOT NULL,
+    updated_at  REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_receipts_status ON receipts(status, date);
+
+-- Bank / card statement rows imported from CSV (local only, never sent to an AI).
+-- amount: yen, negative = money out. receipt_id links a matched receipt.
+CREATE TABLE IF NOT EXISTS statements (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account     TEXT NOT NULL,
+    date        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    amount      INTEGER NOT NULL,
+    balance     INTEGER,
+    fingerprint TEXT NOT NULL UNIQUE,
+    status      TEXT NOT NULL DEFAULT 'unmatched' CHECK (status IN ('unmatched','matched','ignored')),
+    receipt_id  INTEGER REFERENCES receipts(id),
+    source_file TEXT NOT NULL DEFAULT '',
+    imported_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_statements_status ON statements(status, date);
+
+-- Mail triage results (summaries only, never full bodies). Drafts live in Gmail, unsent.
+CREATE TABLE IF NOT EXISTS mail_items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id   TEXT NOT NULL UNIQUE,
+    date        TEXT NOT NULL DEFAULT '',
+    sender      TEXT NOT NULL DEFAULT '',
+    subject     TEXT NOT NULL DEFAULT '',
+    category    TEXT NOT NULL DEFAULT '',
+    priority    TEXT NOT NULL DEFAULT '',
+    summary     TEXT NOT NULL DEFAULT '',
+    draft       INTEGER NOT NULL DEFAULT 0,
+    due         TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done')),
+    processed_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mail_status ON mail_items(status, priority);
+
+-- Official-site rule book (public pages, read-only copy with source URL per passage). docs/12.
+CREATE TABLE IF NOT EXISTS site_pages (
+    url        TEXT PRIMARY KEY,
+    title      TEXT NOT NULL DEFAULT '',
+    hash       TEXT NOT NULL,
+    fetched_at REAL NOT NULL,
+    chars      INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS site_chunks (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    url     TEXT NOT NULL,
+    title   TEXT NOT NULL DEFAULT '',
+    heading TEXT NOT NULL DEFAULT '',
+    text    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_site_chunks_url ON site_chunks(url);
+CREATE VIRTUAL TABLE IF NOT EXISTS site_chunks_fts USING fts5(
+    title, heading, text, content='site_chunks', content_rowid='id', tokenize='trigram'
+);
+CREATE TRIGGER IF NOT EXISTS site_chunks_ai AFTER INSERT ON site_chunks BEGIN
+  INSERT INTO site_chunks_fts(rowid, title, heading, text) VALUES (new.id, new.title, new.heading, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS site_chunks_ad AFTER DELETE ON site_chunks BEGIN
+  INSERT INTO site_chunks_fts(site_chunks_fts, rowid, title, heading, text) VALUES ('delete', old.id, old.title, old.heading, old.text);
+END;
+
 -- Approval requests for L2 actions. Only a human may decide them.
 CREATE TABLE IF NOT EXISTS approvals (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -151,8 +239,21 @@ def connect(db_path=None):
     return conn
 
 
+# Columns added after a table first shipped: (table, column, definition). Applied idempotently.
+ADDED_COLUMNS = [
+    ("mail_items", "due", "TEXT NOT NULL DEFAULT ''"),
+    ("tasks", "merged_at", "REAL"),
+    ("tasks", "merge_note", "TEXT NOT NULL DEFAULT ''"),
+    ("tasks", "avoid_agent", "TEXT"),
+]
+
+
 def init(conn):
     conn.executescript(SCHEMA)
+    for table, col, ddl in ADDED_COLUMNS:
+        have = {r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)}
+        if col not in have:
+            conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, ddl))
     conn.execute(
         "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -173,7 +274,11 @@ def backup(conn, dest_dir=None, keep=14):
     out = sqlite3.connect(str(dest))
     with out:
         conn.backup(out)
+    out.execute("PRAGMA journal_mode=DELETE")  # a backup is one self-contained file, no -wal/-shm
     out.close()
+    os.chmod(dest, 0o600)  # holds memory and conversation summaries
+    for side in dest_dir.glob("fcmacc-*.db-*"):
+        side.unlink()
     backups = sorted(dest_dir.glob("fcmacc-*.db"))
     for old in backups[:-keep]:
         old.unlink()
@@ -188,6 +293,34 @@ def restore(src, db_path=None):
         src_conn.backup(dst)
     src_conn.close()
     return dst
+
+
+def drill(src, live_conn=None):
+    """Restore drill: restore a backup into a throwaway DB and prove it is usable.
+
+    Checks integrity, the audit hash chain and core table counts. Never touches
+    the live DB. Returns (ok, details).
+    """
+    import tempfile
+    from . import audit
+    tmp = Path(tempfile.mkdtemp(prefix="fcmacc-drill-")) / "restored.db"
+    restore(src, tmp)
+    c = connect(tmp)
+    try:
+        details = {"backup": str(src), "integrity": integrity_check(c)}
+        details["audit_ok"], details["audit"] = audit.verify(c)
+        details["counts"] = {t: c.execute("SELECT count(*) FROM %s" % t).fetchone()[0]
+                             for t in ("tasks", "events", "memory", "ingest_sources")}
+        if live_conn is not None:  # a backup may lag the live DB, never lead it
+            live = live_conn.execute("SELECT count(*) FROM events").fetchone()[0]
+            details["events_not_ahead"] = details["counts"]["events"] <= live
+        ok = details["integrity"] == "ok" and details["audit_ok"] and details.get("events_not_ahead", True)
+        return ok, details
+    finally:
+        c.close()
+        for f in tmp.parent.glob("*"):
+            f.unlink()
+        tmp.parent.rmdir()
 
 
 def integrity_check(conn):

@@ -36,6 +36,9 @@ class Base(unittest.TestCase):
         paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR = repo, self.tmp / "data", self.tmp / "records"
         self.conn = db.open_db(str(self.tmp / "t.db"))
         adapters.claude_auth = lambda: (True, "claude.ai")
+        self.saved_avail = adapters.available_agents
+        adapters.available_agents = lambda: {"claude": {"installed": True}, "codex": {"installed": True},
+                                             "gemini": {"installed": False}, "local": {"installed": None}}
         self.rl = {"used_percent": 10.0, "resets_at": FUTURE}
         usage.codex_latest_rate_limits = lambda *a, **k: self.rl
         self.calls = []
@@ -44,6 +47,7 @@ class Base(unittest.TestCase):
     def tearDown(self):
         (paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR, adapters.run, adapters.claude_auth,
          usage.codex_latest_rate_limits) = self.saved
+        adapters.available_agents = self.saved_avail
 
     def fake(self, exec_text="やったこと：ファイル追加／検証：OK／未解決：なし", verdict=True, fail=None):
         def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, live=False, timeout=0,
@@ -85,6 +89,7 @@ class TestBreaker(Base):
         self.assertAlmostEqual(u2 - now, 2 * (u1 - now), delta=1)
         self.assertEqual(breaker.classify_failure("Claude usage limit reached, resets 5pm"), "quota")
         self.assertEqual(breaker.classify_failure("Not logged in · Please run /login"), "auth")
+        self.assertEqual(breaker.classify_failure("Please set an Auth method in your settings.json"), "auth")
         self.assertIsNone(breaker.classify_failure("SyntaxError"))
 
 
@@ -107,7 +112,67 @@ class TestWorker(Base):
         self.assertEqual(self.calls[-1][:3], ("codex", "review", "read-only"))
         main_log = subprocess.run(["git", "log", "--oneline", "main"], cwd=str(paths.ROOT),
                                   capture_output=True, text=True).stdout
-        self.assertNotIn("task #", main_log)  # never merged by the worker
+        self.assertNotIn("task #", main_log)  # no remote in this test: nothing merged
+
+
+class TestAutoMerge(Base):
+    def setUp(self):
+        super().setUp()
+        origin = self.tmp / "origin.git"
+        git(self.tmp, "init", "-q", "--bare", "-b", "main", str(origin))
+        git(paths.ROOT, "remote", "add", "origin", str(origin))
+        git(paths.ROOT, "push", "-q", "origin", "main")
+        self.origin = origin
+        self.saved_cfg = worker.load_config
+        base = self.saved_cfg()
+        self.cfg = dict(base, auto_merge=True, remote="origin", merge_test_cmd=["true"])
+        worker.load_config = lambda: dict(self.cfg)
+
+    def tearDown(self):
+        worker.load_config = self.saved_cfg
+        super().tearDown()
+
+    def origin_log(self):
+        return subprocess.run(["git", "log", "--oneline", "main"], cwd=str(self.origin),
+                              capture_output=True, text=True).stdout
+
+    def test_reviewed_branch_is_merged_pushed_and_checkout_follows(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)          # exec -> review
+        out = worker.run(self.conn, live=True, max_tasks=1)    # review accepted -> merge
+        self.assertIn({"task": tid, "merge": "merged"}, out["steps"])
+        self.assertIn("task #%d" % tid, self.origin_log())
+        self.assertTrue((paths.ROOT / "out.txt").exists())     # clean main checkout fast-forwarded
+        self.assertIsNotNone(tasks.get(self.conn, tid)["merged_at"])
+        self.assertFalse((worker.worktree_root() / ("task-%d" % tid)).exists())
+        self.assertNotIn("merge", json.dumps(worker.run(self.conn, live=True, max_tasks=1)["steps"]))  # once
+
+    def test_failing_tests_after_merge_requeue_on_fresh_main(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        self.cfg["merge_test_cmd"] = ["false"]
+        worker.run(self.conn, live=True, max_tasks=1)
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        self.assertIn({"task": tid, "merge": "tests-failed"}, out["steps"])
+        self.assertIn({"task": tid, "result": "submitted"}, out["steps"])   # redone on a fresh branch
+        t = tasks.get(self.conn, tid)
+        self.assertEqual(t["attempts"], 2)
+        self.assertIn("テストが不合格", t["merge_note"])
+        self.assertNotIn("task", self.origin_log())
+
+    def test_conflict_with_newer_main_requeues(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)
+        (paths.ROOT / "out.txt").write_text("someone else\n")   # main changes the same file meanwhile
+        git(paths.ROOT, "add", "-A")
+        git(paths.ROOT, "commit", "-q", "-m", "other")
+        git(paths.ROOT, "push", "-q", "origin", "main")
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        self.assertIn({"task": tid, "merge": "conflict"}, out["steps"])
+        self.assertIn({"task": tid, "result": "submitted"}, out["steps"])
+        self.assertIn("衝突", tasks.get(self.conn, tid)["merge_note"])
 
     def test_rejection_requeues_with_notes(self):
         tid = tasks.add(self.conn, "作業", "")
@@ -149,6 +214,17 @@ class TestWorker(Base):
         self.fake()
         out = worker.run(self.conn, live=False)
         self.assertEqual(out["steps"][0]["plan"]["agent"], "claude")
+        self.assertEqual(tasks.get(self.conn, tid)["status"], "queued")
+        self.assertEqual(self.calls, [])
+
+    def test_missing_agent_is_excluded(self):
+        tid = tasks.add(self.conn, "調べもの", "", task_class="research")
+        breaker.trip(self.conn, "claude", "test")
+        self.rl = {"used_percent": 100.0, "resets_at": FUTURE}
+        self.fake()
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        # claude stopped, codex over quota, gemini enabled but not installed -> nobody runs it
+        self.assertEqual(out["steps"][0]["result"], "deferred")
         self.assertEqual(tasks.get(self.conn, tid)["status"], "queued")
         self.assertEqual(self.calls, [])
 

@@ -23,7 +23,8 @@ MAX_COOLDOWN = 12 * 3600
 
 _QUOTA_RE = re.compile(r"usage limit|rate[ _-]?limit|limit reached|limit_reached|quota|too many requests|"
                        r"\b429\b|weekly limit|out of credits|insufficient credits", re.I)
-_AUTH_RE = re.compile(r"not logged in|please run /login|\b401\b|unauthori[sz]ed|login required", re.I)
+_AUTH_RE = re.compile(r"not logged in|please run /login|\b401\b|unauthori[sz]ed|login required|"
+                      r"set an auth method", re.I)
 
 
 def _key(agent):
@@ -111,12 +112,13 @@ def refresh(conn, now=None, actor="breaker", rl=None):
 
 
 def quota_view(conn, now=None, rl=None):
-    """Router input: used percent per agent, 100 when the breaker is open."""
+    """Router input: used percent per agent, 100 when the breaker is open (any agent, gemini included)."""
     now = time.time() if now is None else now
     q = {}
     if rl and rl.get("used_percent") is not None:
         q["codex"] = rl["used_percent"]
-    for a in AGENTS:
+    for (key,) in conn.execute("SELECT key FROM meta WHERE key LIKE 'breaker:%'"):
+        a = key.split(":", 1)[1]
         if is_open(conn, a, now):
             q[a] = 100.0
     return q

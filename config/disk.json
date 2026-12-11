@@ -1,0 +1,16 @@
+{
+  "_note": "Disk watch and the approval-gated clean-up of the FCM dev environment's snapshots (docs/13-disk.md). Only `disk apply` with a human-approved plan moves anything, and only to the Trash.",
+  "warn_gb": 25,
+  "critical_gb": 12,
+  "backups_dir": "~/.codex/.chatgpt-projects/g-p-6a85925f648c8191bd315b890692a486/production/fcm/.local/backups",
+  "keep_days": 7,
+  "daily_days": 30,
+  "keep_latest": 10,
+  "survey": [
+    {"label": "Codexの会話ログ", "path": "~/.codex/sessions", "note": "会話の取り込みに使う。消さない（古い月の圧縮は検討の余地あり）"},
+    {"label": "Codexの履歴DB", "path": "~/.codex/thread_history_1.sqlite", "note": "Codex本体のデータ。触らない"},
+    {"label": "Android エミュレーター", "path": "~/.android/avd", "note": "使っていなければ Android Studio の Device Manager から削除できる"},
+    {"label": "アプリのキャッシュ", "path": "~/Library/Caches", "note": "再生成される。アプリ更新の一時ファイルを含む"},
+    {"label": "Claude Codeの会話ログ", "path": "~/.claude/projects", "note": "会話の取り込みに使う。消さない"}
+  ]
+}

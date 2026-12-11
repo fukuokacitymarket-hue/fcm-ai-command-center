@@ -133,6 +133,76 @@ class TestMemoryCuration(unittest.TestCase):
         self.assertIn("codex:x", (out / "lesson.md").read_text(encoding="utf-8"))
 
 
+class TestAgents(unittest.TestCase):
+    def test_prompt_text_is_not_a_flag(self):
+        pol = adapters.load_policy()
+        adapters._check(adapters.build_claude("確認：danger-full-access や --yolo を使っていないか"), pol)
+        with self.assertRaises(adapters.PolicyError):
+            adapters._check(adapters.build_gemini("x") [:-2] + ["--yolo", "--prompt", "x"], pol)
+        with self.assertRaises(adapters.PolicyError):
+            adapters._check(["gemini", "-y", "x"], pol)
+        self.assertIn("plan", adapters.build_gemini("x"))
+        with self.assertRaises(adapters.PolicyError):
+            adapters._check(adapters.build_gemini("x", approval="yolo"), pol)
+
+    def test_disabled_agents_are_skipped_and_refused(self):
+        routes = router.load_routes()
+        self.assertNotEqual(router.choose("bulk", routes=routes)["agent"], "local")
+        on = json.loads(json.dumps(routes)); on["agents"]["local"]["enabled"] = True
+        self.assertEqual(router.choose("bulk", routes=on)["agent"], "local")
+        self.assertEqual(router.choose("bulk", routes=on)["reviewer_agent"], "claude")
+        with self.assertRaises(adapters.PolicyError):
+            adapters.run(fresh(), "local", "x", live=True)
+        old, old_cfg = adapters.paths.GEMINI_CLI, adapters.agent_config
+        adapters.paths.GEMINI_CLI = "/nonexistent/gemini"
+        adapters.agent_config = lambda agent: {"enabled": True}
+        try:  # a missing CLI is a failed run, not a crash
+            self.assertEqual(adapters.run(fresh(), "gemini", "x", live=True)["returncode"], 127)
+        finally:
+            adapters.paths.GEMINI_CLI, adapters.agent_config = old, old_cfg
+
+    def test_local_adapter_is_loopback_only(self):
+        with self.assertRaises(adapters.PolicyError):
+            adapters.call_local("x", "m", "http://example.com/v1", 5)
+
+
+class TestRedactOutput(unittest.TestCase):
+    def test_json_numbers_survive_and_strings_are_masked(self):
+        raw = json.dumps({"total_cost_usd": 0.0123456789012345, "result": "key sk-ant-abcdefghijklmnopqrstuv"})
+        d = json.loads(adapters.redact_output(raw))
+        self.assertEqual(d["total_cost_usd"], 0.0123456789012345)
+        self.assertNotIn("sk-ant-abc", d["result"])
+        lines = adapters.redact_output('{"a": 1234567890123456}\n{"b": "password=hunter2"}')
+        self.assertIn("1234567890123456", lines)
+        self.assertNotIn("hunter2", lines)
+        self.assertNotIn("4111 1111", adapters.redact_output("plain card 4111 1111 1111 1111"))
+
+
+class TestCurate(unittest.TestCase):
+    def test_replaced_entry_is_superseded_once(self):
+        from fcmacc import curate
+        c = fresh()
+        old = memory.add(c, "共有サイトの置き場所はMacの一時中継", "Quick Tunnelで公開する", kind="decision",
+                         source="codex:a", observed_at="2026-12-01")
+        new = memory.add(c, "共有サイトの置き場所はLightsail", "Macの一時中継をやめLightsailへ移す", kind="decision",
+                         source="codex:b", observed_at="2026-12-10")
+        memory.add(c, "別件", "LINEのレシート登録", kind="fact", source="codex:c")
+        pairs = curate.candidates(c)
+        self.assertEqual([(o["id"], n["id"]) for o, n in pairs][:1], [(old, new)])
+        seen = []
+
+        def judge(conn, batch, cfg, actor=""):
+            seen.append(len(batch))
+            return [{"pair": i, "relation": "replaces" if (o["id"], n["id"]) == (old, new) else "keep"}
+                    for i, (o, n) in enumerate(batch, 1)]
+        out = curate.run(c, {}, judge_fn=judge)
+        self.assertEqual(out["replaced"], 1)
+        self.assertEqual(c.execute("SELECT superseded_by FROM memory WHERE id=?", (old,)).fetchone()[0], new)
+        self.assertEqual(curate.run(c, {}, judge_fn=judge)["pairs"], 0)  # never asked twice
+        self.assertEqual(curate.parse('組[1]を見た。```json\n[{"pair": 1, "relation": "keep"}, {"pair": 2, "relation": "x"}]\n```'),
+                         [{"pair": 1, "relation": "keep"}])
+
+
 class TestBackup(unittest.TestCase):
     def test_backup_restore(self):
         c = fresh()
@@ -141,6 +211,22 @@ class TestBackup(unittest.TestCase):
         target = os.path.join(TMP, "restored.db")
         r = db.restore(f, target)
         self.assertEqual(r.execute("SELECT title FROM tasks").fetchone()[0], "keep me")
+
+    def test_restore_drill(self):
+        c = fresh()
+        tasks.add(c, "keep me")
+        f = db.backup(c, dest_dir=os.path.join(TMP, "bk2"))
+        ok, d = db.drill(f, c)
+        self.assertTrue(ok, d)
+        self.assertEqual(d["counts"]["tasks"], 1)
+        import sqlite3
+        raw = sqlite3.connect(f)
+        raw.execute("DROP TRIGGER IF EXISTS events_no_update")
+        raw.execute("UPDATE events SET summary='tampered' WHERE id=1")
+        raw.commit(); raw.close()
+        ok, d = db.drill(f, c)
+        self.assertFalse(ok)
+        self.assertFalse(d["audit_ok"])
 
 
 class TestRouterAndPolicy(unittest.TestCase):

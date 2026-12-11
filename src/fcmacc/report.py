@@ -8,7 +8,7 @@ macOS notification.
 import json
 import time
 
-from . import audit, breaker, paths, watch
+from . import audit, breaker, disk, paths, watch
 
 
 def _count(conn, sql, args=()):
@@ -52,6 +52,11 @@ def daily(conn, now=None, hours=24):
                         "ORDER BY ts DESC LIMIT 1").fetchone()
     if snap:
         lines.append("- Codex 週の使用率 %.0f%%" % (snap["used_percent"] or 0))
+    try:
+        lines.append("- ディスクの空き %.0fGB" % (disk.free_bytes() / disk.GB))
+        lines += ["- ⚠ " + m for _l, m in disk.alerts(disk.load_config())]
+    except (OSError, ValueError, KeyError):
+        pass
 
     ing = conn.execute("SELECT detail FROM events WHERE kind='ingest.nightly' AND ts >= ? ORDER BY id DESC LIMIT 1",
                        (since,)).fetchone()
@@ -65,10 +70,22 @@ def daily(conn, now=None, hours=24):
     left = _count(conn, "SELECT count(*) FROM ingest_sources WHERE status='extracted'")
     lines.append("共有メモリ %d件、未処理の会話 %d件" % (_count(conn, "SELECT count(*) FROM memory WHERE superseded_by IS NULL"), left))
 
+    pend = _count(conn, "SELECT count(*) FROM receipts WHERE status IN ('suggested','new','error')")
+    miss = _count(conn, "SELECT count(*) FROM statements WHERE status='unmatched' AND amount < 0")
+    lines += ["", "## レシート・明細", "レシートの確認待ち %d件（`bin/fcmacc receipt list --status suggested`）" % pend,
+              "レシートが見つからない出金 %d件（`bin/fcmacc statement list --missing`）" % miss]
+
+    mails = conn.execute("SELECT priority, category, draft, sender, subject, summary FROM mail_items WHERE status='open' "
+                         "AND category IN ('要返信','要対応','請求・支払') ORDER BY CASE priority WHEN '高' THEN 0 "
+                         "WHEN '中' THEN 1 ELSE 2 END, id DESC LIMIT 10").fetchall()
+    lines += ["", "## メール（対応が要るもの）"]
+    lines += ["- [%s/%s]%s %s「%s」— %s" % (m["priority"], m["category"], "（下書きあり）" if m["draft"] else "",
+                                           m["sender"], m["subject"], m["summary"]) for m in mails] or ["なし"]
+
     ok, msg = audit.verify(conn)
     lines += ["", "## 監査ログ", ("正常" if ok else "**異常**") + "（%s）" % msg, ""]
     text = "\n".join(lines)
-    short = "完了%d・レビュー待ち%d・失敗%d・承認待ち%d" % (len(done), len(waiting), len(failed), len(appr))
+    short = "完了%d・レビュー待ち%d・失敗%d・承認待ち%d・レシート確認待ち%d" % (len(done), len(waiting), len(failed), len(appr), pend)
     return text, short
 
 

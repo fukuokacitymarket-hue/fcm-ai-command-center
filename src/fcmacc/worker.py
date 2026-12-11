@@ -81,6 +81,64 @@ def branch_diff(path, cfg):
     return stat, diff
 
 
+# ------------------------------------------------------------------ auto-merge (L1, docs/05)
+
+def _remove_worktree(task_id):
+    path = worktree_root() / ("task-%d" % task_id)
+    if path.exists():
+        _git(["worktree", "remove", "--force", str(path)], paths.ROOT, check=False)
+    _git(["worktree", "prune"], paths.ROOT, check=False)
+
+
+def _rework(conn, t, actor, why):
+    """Throw the branch away and queue the task again on a fresh main (counts as an attempt)."""
+    _remove_worktree(t["id"])
+    _git(["branch", "-D", "task/%d" % t["id"]], paths.ROOT, check=False)
+    conn.execute("UPDATE tasks SET reviewer=NULL, merge_note=? WHERE id=?", (why[:500], t["id"]))
+    tasks.fail(conn, t["id"], actor, "取り込み不可のため作り直し：" + why)
+
+
+def merge_one(conn, t, cfg, actor):
+    """Merge an accepted task branch into main and push, only if the merged tree passes the tests.
+
+    Allowed by docs/05 (L1: merging into this repo's main after a cross-vendor review passed).
+    Fast-forward push only: a concurrent change makes the push fail and the next run retries.
+    """
+    branch = "task/%d" % t["id"]
+    if not _git(["branch", "--list", branch], paths.ROOT).strip():
+        conn.execute("UPDATE tasks SET merged_at=?, merge_note='no branch' WHERE id=?", (time.time(), t["id"]))
+        return "no-branch"
+    remote, base = cfg.get("remote", "origin"), base_branch(cfg)
+    _git(["fetch", "-q", remote, base], paths.ROOT)
+    path, _ = ensure_worktree(t["id"], cfg)
+    target = "%s/%s" % (remote, base)
+    if subprocess.run(["git", "merge", "-q", "--no-edit", "-m", "Merge %s (reviewed by %s)" % (branch, t["reviewer"]),
+                       target], cwd=str(path), capture_output=True).returncode != 0:
+        _git(["merge", "--abort"], path, check=False)
+        _rework(conn, t, actor, "最新のmainと衝突")
+        return "conflict"
+    test = subprocess.run(cfg.get("merge_test_cmd", ["python3", "-m", "unittest", "discover", "-s", "tests"]),
+                          cwd=str(path), capture_output=True, text=True, timeout=1200)
+    if test.returncode != 0:
+        _rework(conn, t, actor, "取り込み後のテストが不合格：" + (test.stderr or test.stdout)[-400:])
+        return "tests-failed"
+    p = subprocess.run(["git", "push", "-q", remote, "HEAD:refs/heads/%s" % base], cwd=str(path),
+                       capture_output=True, text=True, timeout=300, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    if p.returncode != 0:
+        conn.execute("UPDATE tasks SET merge_note=? WHERE id=?", ("push失敗（次回再試行）：" + p.stderr[-200:], t["id"]))
+        return "push-failed"
+    head = _git(["rev-parse", "HEAD"], path).strip()
+    conn.execute("UPDATE tasks SET merged_at=?, merge_note=? WHERE id=?", (time.time(), "merged " + head[:10], t["id"]))
+    audit.log(conn, actor, "task.merged", "task #%d merged into %s (%s)" % (t["id"], base, head[:10]), task_id=t["id"])
+    _remove_worktree(t["id"])
+    # bring the main checkout along when nobody is editing it (launchd runs the code from there)
+    if _git(["rev-parse", "--abbrev-ref", "HEAD"], paths.ROOT).strip() == base and \
+            not _git(["status", "--porcelain", "--untracked-files=no"], paths.ROOT).strip():
+        _git(["fetch", "-q", remote, base], paths.ROOT, check=False)
+        _git(["merge", "-q", "--ff-only", target], paths.ROOT, check=False)
+    return "merged"
+
+
 # ------------------------------------------------------------------ prompts
 
 def looks_l2(text):
@@ -106,6 +164,7 @@ def exec_prompt(t, branch):
 - AGENTS.md と docs/05-permission-policy.md に従う。push・マージ・外部送信・課金・秘密情報の扱い・権限の拡大はしない
 - それらが必要なら作業を止め、最後の行に `NEEDS_APPROVAL: <理由>` と書く
 - コードを変えたら `python3 -m unittest discover -s tests` を実行する。変更はこのブランチにコミットしてよい
+- records/ や handoff/ の更新・監査ログの記録は不要（ワーカーが監査ログと朝の報告に残す）
 - 最後に日本語の引き継ぎメモを書く：やったこと／検証結果／未解決
 """ % (t["id"], t["task_class"], t["risk"], t["title"], t["body"] or "", notes, branch)
 
@@ -163,9 +222,9 @@ def _agent_text(agent, res, out_file):
     except ValueError:
         return res.get("stdout") or ""
     if isinstance(d, dict):
-        if d.get("is_error"):
+        if d.get("is_error") or d.get("error"):
             return ""
-        return str(d.get("result") or "")
+        return str(d.get("result") or d.get("response") or "")  # claude/local: result, gemini: response
     return ""
 
 
@@ -182,6 +241,10 @@ def call_agent(conn, route, prompt, cwd, task_id, cfg, write, actor):
                                cwd=cwd, task_id=task_id, live=True, timeout=cfg["task_timeout_seconds"],
                                actor=actor, extra_args=extra,
                                permission_mode=cfg["claude_permission_mode"] if write else "default")
+        elif agent in ("gemini", "local"):
+            res = adapters.run(conn, agent, prompt, model=route.get("model"), effort=route.get("effort"),
+                               cwd=cwd, task_id=task_id, live=True, timeout=cfg["task_timeout_seconds"],
+                               actor=actor, sandbox="on", permission_mode="auto_edit" if write else "plan")
         else:
             res = adapters.run(conn, "codex", prompt, model=route.get("model"), effort=route.get("effort"),
                                cwd=cwd, task_id=task_id, live=True, timeout=cfg["task_timeout_seconds"],
@@ -214,7 +277,8 @@ def execute(conn, t, cfg, quota, actor):
         tasks.block_for_approval(conn, t["id"], actor, "run task #%d" % t["id"],
                                  "task text mentions L2 actions %s: needs a human decision" % hits)
         return "blocked"
-    route = router.choose(t["task_class"], quota)
+    avoid = [t["avoid_agent"]] if "avoid_agent" in t.keys() and t["avoid_agent"] else []
+    route = router.choose(t["task_class"], quota, exclude_agents=list(cfg.get("_missing") or []) + avoid)
     if route["agent"] == "human":
         tasks.release(conn, t["id"], actor, route.get("note", "no agent available"))
         return "deferred"
@@ -277,14 +341,23 @@ def run(conn, live=None, max_tasks=None, actor="worker", now=None):
         if not adapters.claude_auth()[0]:
             breaker.trip(conn, "claude", "Claude CLI not logged in with a subscription", actor=actor)
         quota = breaker.quota_view(conn, now=now, rl=rl)
+        cfg["_missing"] = [a for a, s in adapters.available_agents().items() if s["installed"] is False]
         out = {"live": live, "quota": quota, "breakers": {a: s["open"] for a, s in states.items()}, "steps": []}
         if not live:
             for t in tasks.listing(conn, "queued", limit=max_tasks):
-                out["steps"].append({"task": t["id"], "plan": router.choose(t["task_class"], quota)})
+                out["steps"].append({"task": t["id"], "plan": router.choose(t["task_class"], quota,
+                                                                            exclude_agents=cfg["_missing"])})
             return out
         for t in conn.execute("SELECT * FROM tasks WHERE status='review' ORDER BY priority DESC, id").fetchall():
             out["steps"].append({"task": t["id"], "review": review_one(conn, t, cfg, quota, actor)})
             quota = breaker.quota_view(conn, rl=rl)
+        if cfg.get("auto_merge"):
+            for t in conn.execute("SELECT * FROM tasks WHERE status='done' AND merged_at IS NULL "
+                                  "AND reviewer IS NOT NULL ORDER BY id").fetchall():
+                try:
+                    out["steps"].append({"task": t["id"], "merge": merge_one(conn, t, cfg, actor)})
+                except Exception as e:  # noqa: BLE001 - next run retries
+                    out["steps"].append({"task": t["id"], "merge": "error: %s" % str(e)[:200]})
         for _ in range(max_tasks):
             t = tasks.claim(conn, actor, lease_seconds=cfg["task_timeout_seconds"] + 600,
                             risks=cfg["risks"])

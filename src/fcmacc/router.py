@@ -29,6 +29,8 @@ def choose(task_class, quota=None, escalate=0, exclude_agents=None, routes=None)
         agent = step["agent"]
         if agent in exclude:
             continue
+        if not routes.get("agents", {}).get(agent, {}).get("enabled", agent in ("claude", "codex")):
+            continue
         used = quota.get(agent)
         if used is not None and used >= limits.get("skip_agent_at_percent", 95):
             continue
