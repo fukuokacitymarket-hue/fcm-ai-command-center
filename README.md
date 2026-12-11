@@ -14,6 +14,7 @@
 - レシート取り込み：[docs/09-receipts.md](docs/09-receipts.md)
 - メールの分類と返信の下書き：[docs/10-mail.md](docs/10-mail.md)
 - 朝夕の秘書要約：[docs/11-secretary.md](docs/11-secretary.md)
+- 公式サイトの規定集：[docs/12-site-rules.md](docs/12-site-rules.md)
 - 設計判断：[docs/adr/](docs/adr/)
 - **作業規約（全AI共通）**：[AGENTS.md](AGENTS.md) ／ **現在地**：[handoff/CURRENT.md](handoff/CURRENT.md)
 
@@ -39,7 +40,7 @@ python3 -m unittest discover -s tests
 
 ## 構成
 ```
-src/fcmacc/   core: db, tasks, audit, memory, usage, router, adapters, redact, cli, watch, schedule, mcp_server, ingest, breaker, worker, report, curate, receipts, statements, mail, secretary
+src/fcmacc/   core: db, tasks, audit, memory, usage, router, adapters, redact, cli, watch, schedule, mcp_server, ingest, breaker, worker, report, curate, receipts, statements, mail, secretary, site
 config/       policy.json（権限）, budget.json（予算・枠）, models.json（ルーティング）, ingest.json（会話の取り込み範囲）, worker.json（無人ワーカー）, receipts.json（勘定科目・学習した規則）, mail.json（メールで使えるツール）
 docs/         設計文書とADR
 records/      作業記録・判断記録・未解決事項・監査ログのミラー

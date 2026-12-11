@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, breaker, curate, db, ingest, mail, mcp_server, memory, paths, receipts, report, router, schedule, secretary, statements, tasks,
+from . import (adapters, audit, breaker, curate, db, ingest, mail, mcp_server, memory, paths, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
                usage, watch, worker)
 
 
@@ -241,6 +241,17 @@ def cmd_mail(a, conn):
         print("done", a.id)
 
 
+def cmd_site(a, conn):
+    if a.sub == "refresh":
+        print(json.dumps(sitekb.refresh(conn, actor=a.actor or "scheduler"), ensure_ascii=False))
+    elif a.sub == "search":
+        for r in sitekb.search(conn, " ".join(a.words), a.limit):
+            print("== %s ｜ %s\n%s\n%s\n" % (r["title"], r["heading"], r["url"], r["text"][:400]))
+    elif a.sub == "pages":
+        _print_rows(conn.execute("SELECT url, title, chars, datetime(fetched_at,'unixepoch','localtime') AS fetched "
+                                 "FROM site_pages ORDER BY url").fetchall(), ["url", "title", "chars", "fetched"])
+
+
 def cmd_agents(a, conn):
     print(json.dumps(adapters.available_agents(), ensure_ascii=False, indent=1))
 
@@ -358,6 +369,9 @@ def main(argv=None):
     x.add_argument("--max", type=int)
 
     sp.add_parser("agents", help="which AI CLIs are installed / enabled")
+    x = sp.add_parser("site", help="official-site rule book: refresh / search / pages (docs/12)")
+    x.add_argument("sub", choices=["refresh", "search", "pages"]); x.add_argument("words", nargs="*")
+    x.add_argument("--limit", type=int, default=8)
     x = sp.add_parser("mail", help="mail triage and reply drafts, never sends (docs/10)")
     x.add_argument("sub", choices=["triage", "list", "done"]); x.add_argument("id", nargs="?", type=int)
     x.add_argument("--dry-run", action="store_true"); x.add_argument("--no-drafts", action="store_true")
@@ -389,7 +403,7 @@ def main(argv=None):
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
      "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
-     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail}[a.cmd](a, conn)
+     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":

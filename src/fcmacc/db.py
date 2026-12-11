@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import paths
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -187,6 +187,32 @@ CREATE TABLE IF NOT EXISTS mail_items (
     processed_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_mail_status ON mail_items(status, priority);
+
+-- Official-site rule book (public pages, read-only copy with source URL per passage). docs/12.
+CREATE TABLE IF NOT EXISTS site_pages (
+    url        TEXT PRIMARY KEY,
+    title      TEXT NOT NULL DEFAULT '',
+    hash       TEXT NOT NULL,
+    fetched_at REAL NOT NULL,
+    chars      INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS site_chunks (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    url     TEXT NOT NULL,
+    title   TEXT NOT NULL DEFAULT '',
+    heading TEXT NOT NULL DEFAULT '',
+    text    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_site_chunks_url ON site_chunks(url);
+CREATE VIRTUAL TABLE IF NOT EXISTS site_chunks_fts USING fts5(
+    title, heading, text, content='site_chunks', content_rowid='id', tokenize='trigram'
+);
+CREATE TRIGGER IF NOT EXISTS site_chunks_ai AFTER INSERT ON site_chunks BEGIN
+  INSERT INTO site_chunks_fts(rowid, title, heading, text) VALUES (new.id, new.title, new.heading, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS site_chunks_ad AFTER DELETE ON site_chunks BEGIN
+  INSERT INTO site_chunks_fts(site_chunks_fts, rowid, title, heading, text) VALUES ('delete', old.id, old.title, old.heading, old.text);
+END;
 
 -- Approval requests for L2 actions. Only a human may decide them.
 CREATE TABLE IF NOT EXISTS approvals (

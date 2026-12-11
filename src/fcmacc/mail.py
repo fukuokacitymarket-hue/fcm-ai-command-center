@@ -16,7 +16,7 @@ import re
 import tempfile
 import time
 
-from . import adapters, audit, paths
+from . import adapters, audit, paths, sitekb
 from .redact import redact
 
 CATEGORIES = ("要返信", "要対応", "確認のみ", "請求・支払", "営業・広告", "その他")
@@ -40,8 +40,13 @@ summary に電話番号・住所・口座・カード番号・パスワード・
 """
 
 DRAFT_ON = ("category が「要返信」で、オーナーが返す内容が明確なものに限り、そのスレッドへの返信の下書きを create_draft で作る。"
-            "FCMの規定や過去の判断（出店・振替・キャンセル・料金など）は mcp__fcmacc__memory_search で共有メモリを調べ、"
-            "根拠が見つかれば下書きに反映する（見つからなければ【要確認】にする）。"
+            "出店者・来場者に伝える規定（雨天・中止・振替・キャンセル・返金・支払・搬入・駐車・出店枠・料金など）は、"
+            "まず mcp__fcmacc__site_search で公式サイトを短い語（例：雨天、振替、キャンセル、搬入）で調べる。"
+            "該当イベントの募集ページの記載が共通ポリシーより優先する。公式サイトに書かれていることだけを規定として下書きに書き、"
+            "参照先は URL を書かず「公式サイトの『キャンセル・変更・中止・払戻しポリシー』ページ」のようにページ名で案内する"
+            "（下書きに書いたURLはGmailで転送用リンクに書き換えられるため）。mcp__fcmacc__memory_search（共有メモリ）は経緯の把握にだけ使い、"
+            "そこにしかない内容やサイトと食い違う内容は規定として書かず【要確認：…】にする。"
+            "公式サイトで答えられる問い合わせは、オーナーが返す内容が明確なものとみなして下書きを作ってよい。"
             "日本語で丁寧かつ短く。金額・契約・日程は確約しない。分からない箇所は【要確認：…】と書く。署名は付けない。"
             "list_drafts で同じスレッドの下書きが既にあれば作らない。")
 DRAFT_OFF = "下書きは作らない（draft は常に false）。"
@@ -97,6 +102,11 @@ def triage(conn, cfg=None, live=None, actor="claude:mail", run_fn=None):
     check_toolset(cfg)
     live = cfg.get("live_allowed", False) if live is None else live
     done = [r[0] for r in conn.execute("SELECT thread_id FROM mail_items ORDER BY id")]
+    if live and cfg.get("create_drafts"):
+        try:  # keep the official-site rule book fresh before drafting; a failure only means an older copy
+            sitekb.refresh_if_stale(conn, actor=actor)
+        except Exception as e:  # noqa: BLE001
+            audit.log(conn, actor, "site.refresh_failed", str(e)[:200], mirror=False)
     memory_mcp = json.dumps({"mcpServers": {"fcmacc": {"command": "/bin/sh",
                                                        "args": [str(paths.ROOT / "bin" / "fcmacc"), "mcp"]}}})
     extra = ["--tools", "ToolSearch", "--no-session-persistence", "--mcp-config", memory_mcp,

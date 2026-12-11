@@ -15,6 +15,7 @@
     "mcp__claude_ai_Gmail__list_drafts",
     "mcp__claude_ai_Gmail__get_draft",
     "mcp__claude_ai_Gmail__create_draft",
+    "mcp__fcmacc__site_search",
     "mcp__fcmacc__memory_search"
   ],
   "disallowed_tools": [
@@ -44,6 +45,7 @@
     "mcp__claude_ai_Gmail__download_gmail_attachment",
     "mcp__fcmacc__memory_add",
     "mcp__fcmacc__task_list",
-    "mcp__fcmacc__audit_log"
+    "mcp__fcmacc__audit_log",
+    "mcp__fcmacc__handoff_current"
   ]
 }
