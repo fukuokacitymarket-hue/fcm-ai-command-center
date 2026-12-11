@@ -6,7 +6,7 @@
 
 | 取り込み元 | 場所 | 量 | 形式 |
 |---|---|---|---|
-| Codex | `~/.codex/state_5.sqlite` の threads 表＋各スレッドの rollout JSONL | 5,062スレッド、約20GB | `response_item`（message）と `event_msg`（user_message／agent_message） |
+| Codex | `~/.codex/state_5.sqlite` の threads 表＋各スレッドの rollout JSONL（古いものは `.jsonl.zst` に圧縮。展開に `zstandard` を使う） | 5,062スレッド、約20GB | `response_item`（message）と `event_msg`（user_message／agent_message） |
 | Claude Code | `~/.claude/projects/**/*.jsonl` | 25ファイル、約770MB | `user`／`assistant`（text・tool_use・tool_result・thinking） |
 | ChatGPT | データエクスポート（オーナーが申請・ダウンロード） | 未取得 | `conversations.json` |
 | Drive「AI共通開発室」 | Driveコネクタ | 未着手 | Markdown・Googleドキュメント |
@@ -20,7 +20,12 @@
 | 3. 要約 | 要約用ファイルをClaude（サブスク枠、安価なモデル・低い推論強度）に渡し、判断・事実・教訓・好みをJSONで返させて共有メモリに登録する | サブスク枠を消費 | **あり**（Anthropicへ送る） | `ingest summarize --live` |
 
 - 段階1・2はローカルだけで完結し、結果は `data/`（gitに含めない）に置く。要約用ファイルは所有者だけが読める権限（600）で保存する
-- 段階3は既定で試行（dry-run）。実行には `config/ingest.json` の `summarize_live_allowed` を true にしたうえで `--live` が必要。**どの会話を送ってよいかはオーナーが決める**（Codexの会話を別ベンダーに送ること、個人情報を含む会話の扱い）
+- 段階3は既定で試行（dry-run）。実行には `config/ingest.json` の `summarize_live_allowed` を true にしたうえで `--live` が必要。**2026-12-11 にオーナーが全件の送信を承認**し、有効にした（#15）
+- 要約はツールなし・MCPなし・セッション保存なしで、リポジトリの外から実行する。API課金に切り替わらないよう、子プロセスからAPIキー類の環境変数を外す。`--bare` は認証方式が変わるので使わない
+- **前提：単体のClaude CLIがサブスクでログインしていること**（`claude auth login`、オーナーが一度だけ行う）。デスクトップアプリ内の認証は単体CLIに引き継がれない
+
+## 自動実行（launchd `local.fcmacc.ingest`、毎日 2:15）
+`ingest nightly`：目録の更新 → 新しい会話の抽出 → 要約を最大 `nightly_limit` 件（既定40件、トークン数の多い順）。CLIが未ログインなら要約だけ止めて記録する。3回続けて失敗したらその夜は止める
 - 登録するメモリには、出典（例 `codex:<スレッドID>`、`claude:<セッションID>`）、元の会話の日付、確度をつける。元の会話が更新されたら目録の状態を戻し、再要約の対象にする
 - 対象範囲は `config/ingest.json` の `include_projects`（空なら全件）と `exclude_projects`（作業フォルダの部分一致）で絞る。範囲外の会話は試行でも要約しない
 
@@ -30,5 +35,5 @@
 3. 新しい会話
 
 ## オーナーに決めてもらうこと
-- 段階3で送ってよい範囲（プロジェクト・期間。除外したいもの）
+- 段階3で送ってよい範囲 → 全件承認（2026-12-11）
 - ChatGPTのデータエクスポートを取り込むか（申請とダウンロードはオーナーが行う）
