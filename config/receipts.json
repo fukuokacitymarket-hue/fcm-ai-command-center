@@ -1,0 +1,12 @@
+{
+  "_doc": "Receipt capture (src/fcmacc/receipts.py, docs/09-receipts.md). Images never leave this Mac; masked OCR text goes to Claude (subscription). A human confirms every entry.",
+  "inbox": "data/receipts/inbox",
+  "archive": "data/receipts/archive",
+  "export_dir": "data/exports",
+  "model": "haiku",
+  "effort": "low",
+  "accounts": ["消耗品費", "旅費交通費", "会議費", "接待交際費", "通信費", "広告宣伝費", "地代家賃", "水道光熱費",
+               "支払手数料", "外注費", "仕入高", "福利厚生費", "新聞図書費", "車両費", "荷造運賃", "租税公課",
+               "修繕費", "保険料", "研修費", "雑費"],
+  "rules": {}
+}

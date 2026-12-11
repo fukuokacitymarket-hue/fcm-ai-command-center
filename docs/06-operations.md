@@ -9,6 +9,7 @@
 | `local.fcmacc.usage-watch` | 1時間ごと（登録時に1回） | Codexの週次枠・クレジット残高、Claudeの使用量を収集し、警告があればmacOSに通知する |
 | `local.fcmacc.backup` | 毎日 3:30 | 実行時DBのオンラインバックアップ（14世代、`data/backups/`、所有者のみ読める）。直後に復元訓練（別の一時DBへ復元し、整合性・監査ログのハッシュチェーン・件数を確認）を行い、失敗したらmacOS通知。手動は `bin/fcmacc backup drill` |
 | `local.fcmacc.worker` | 毎日 0:30・4:00 | 無人ワーカー：レビュー待ちの処理と、キューのL0/L1タスク最大3件（`docs/08-autonomous-worker.md`）。pushもマージもしない |
+| `local.fcmacc.receipts` | 30分ごと | レシートの受付フォルダを処理（空なら何もしない。`docs/09-receipts.md`） |
 | `local.fcmacc.report` | 毎日 7:30 | 朝の報告（`data/reports/<日付>.md` とmacOS通知） |
 | `local.fcmacc.ingest` | 毎日 2:15 | 過去のAI会話の取り込み（目録・抽出・要約を最大40件。`docs/07-knowledge-import.md`）。Claude CLIが未ログインなら要約は止まる |
 

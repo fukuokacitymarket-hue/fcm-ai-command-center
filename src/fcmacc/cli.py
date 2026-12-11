@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, breaker, curate, db, ingest, mcp_server, memory, paths, report, router, schedule, tasks,
+from . import (adapters, audit, breaker, curate, db, ingest, mcp_server, memory, paths, receipts, report, router, schedule, tasks,
                usage, watch, worker)
 
 
@@ -179,6 +179,30 @@ def cmd_worker(a, conn):
         print("closed", a.agent)
 
 
+def cmd_receipt(a, conn):
+    if a.sub == "scan":
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), json.dumps(receipts.scan(conn, actor=a.actor or "claude:receipts"),
+                                                            ensure_ascii=False))
+    elif a.sub == "list":
+        sql = "SELECT id, status, date, vendor, total, account, confidence FROM receipts"
+        rows = conn.execute(sql + (" WHERE status=?" if a.status else "") + " ORDER BY id DESC LIMIT 100",
+                            (a.status,) if a.status else ()).fetchall()
+        _print_rows(rows, ["id", "status", "date", "vendor", "total", "account", "confidence"])
+    elif a.sub == "show":
+        r = conn.execute("SELECT * FROM receipts WHERE id=?", (a.id,)).fetchone()
+        print(json.dumps(dict(r), ensure_ascii=False, indent=1) if r else "not found")
+    elif a.sub == "confirm":
+        receipts.confirm(conn, a.id, _actor(a), date=a.date, vendor=a.vendor, total=a.total, tax=a.tax,
+                         account=a.account, memo=a.memo)
+        print("confirmed", a.id)
+    elif a.sub == "reject":
+        receipts.reject(conn, a.id, _actor(a), a.memo or "")
+        print("rejected", a.id)
+    elif a.sub == "export":
+        path, n = receipts.export_month(conn, a.month or time.strftime("%Y-%m"))
+        print(path, "%d rows" % n)
+
+
 def cmd_agents(a, conn):
     print(json.dumps(adapters.available_agents(), ensure_ascii=False, indent=1))
 
@@ -286,6 +310,11 @@ def main(argv=None):
     x.add_argument("--max", type=int)
 
     sp.add_parser("agents", help="which AI CLIs are installed / enabled")
+    x = sp.add_parser("receipt", help="receipt capture: scan inbox, confirm, export (docs/09)")
+    x.add_argument("sub", choices=["scan", "list", "show", "confirm", "reject", "export"])
+    x.add_argument("id", nargs="?", type=int); x.add_argument("--status"); x.add_argument("--month")
+    x.add_argument("--date"); x.add_argument("--vendor"); x.add_argument("--total", type=int); x.add_argument("--tax", type=int)
+    x.add_argument("--account"); x.add_argument("--memo")
     x = sp.add_parser("report", help="morning report of the last 24 hours")
     x.add_argument("--notify", action="store_true", help="write data/reports/<date>.md and notify on macOS")
 
@@ -302,7 +331,8 @@ def main(argv=None):
     {"init": cmd_init, "task": cmd_task, "log": cmd_log, "audit": cmd_audit, "memory": cmd_memory,
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
-     "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents}[a.cmd](a, conn)
+     "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
+     "receipt": cmd_receipt}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":

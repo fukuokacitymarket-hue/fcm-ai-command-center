@@ -65,10 +65,13 @@ def daily(conn, now=None, hours=24):
     left = _count(conn, "SELECT count(*) FROM ingest_sources WHERE status='extracted'")
     lines.append("共有メモリ %d件、未処理の会話 %d件" % (_count(conn, "SELECT count(*) FROM memory WHERE superseded_by IS NULL"), left))
 
+    pend = _count(conn, "SELECT count(*) FROM receipts WHERE status IN ('suggested','new','error')")
+    lines += ["", "## レシート", "確認待ち %d件（`bin/fcmacc receipt list --status suggested`）" % pend]
+
     ok, msg = audit.verify(conn)
     lines += ["", "## 監査ログ", ("正常" if ok else "**異常**") + "（%s）" % msg, ""]
     text = "\n".join(lines)
-    short = "完了%d・レビュー待ち%d・失敗%d・承認待ち%d" % (len(done), len(waiting), len(failed), len(appr))
+    short = "完了%d・レビュー待ち%d・失敗%d・承認待ち%d・レシート確認待ち%d" % (len(done), len(waiting), len(failed), len(appr), pend)
     return text, short
 
 

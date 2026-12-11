@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import paths
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -126,6 +126,33 @@ CREATE TABLE IF NOT EXISTS ingest_sources (
     UNIQUE (origin, ext_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ingest_status ON ingest_sources(status, tokens DESC);
+
+-- Receipts (phase 3): local OCR -> masked text -> AI-suggested entry -> human confirms.
+-- Images stay on this Mac; only masked OCR text is sent to the AI. Amounts are yen integers.
+CREATE TABLE IF NOT EXISTS receipts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    sha256      TEXT NOT NULL UNIQUE,
+    file        TEXT NOT NULL,
+    ocr_text    TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'new'
+                CHECK (status IN ('new','suggested','confirmed','rejected','error')),
+    date        TEXT NOT NULL DEFAULT '',
+    vendor      TEXT NOT NULL DEFAULT '',
+    total       INTEGER,
+    tax         INTEGER,
+    tax_rate    TEXT NOT NULL DEFAULT '',
+    payment     TEXT NOT NULL DEFAULT '',
+    account     TEXT NOT NULL DEFAULT '',
+    invoice_no  TEXT NOT NULL DEFAULT '',
+    memo        TEXT NOT NULL DEFAULT '',
+    confidence  TEXT NOT NULL DEFAULT '',
+    suggested_by TEXT NOT NULL DEFAULT '',
+    confirmed_by TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  REAL NOT NULL,
+    updated_at  REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_receipts_status ON receipts(status, date);
 
 -- Approval requests for L2 actions. Only a human may decide them.
 CREATE TABLE IF NOT EXISTS approvals (

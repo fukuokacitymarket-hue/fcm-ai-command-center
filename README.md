@@ -11,6 +11,7 @@
 - 運用手順（定期実行・通知・共有メモリMCP）：[docs/06-operations.md](docs/06-operations.md)
 - 過去のAI会話の取り込み：[docs/07-knowledge-import.md](docs/07-knowledge-import.md)
 - 無人ワーカーと枠による回路遮断：[docs/08-autonomous-worker.md](docs/08-autonomous-worker.md)
+- レシート取り込み：[docs/09-receipts.md](docs/09-receipts.md)
 - 設計判断：[docs/adr/](docs/adr/)
 - **作業規約（全AI共通）**：[AGENTS.md](AGENTS.md) ／ **現在地**：[handoff/CURRENT.md](handoff/CURRENT.md)
 
@@ -28,14 +29,15 @@ bin/fcmacc schedule status                # 定期実行（枠監視・バック
 bin/fcmacc mcp                            # 共有メモリMCPサーバー（stdio）
 bin/fcmacc worker run --dry-run          # 無人ワーカーの振り分け確認（worker status / run --live）
 bin/fcmacc report                        # 朝の報告
+bin/fcmacc receipt scan                  # レシート取り込み（list / confirm / export）
 bin/fcmacc ingest catalog                 # 過去のAI会話の目録（ingest stats / list / extract / summarize）
 python3 -m unittest discover -s tests
 ```
 
 ## 構成
 ```
-src/fcmacc/   core: db, tasks, audit, memory, usage, router, adapters, redact, cli, watch, schedule, mcp_server, ingest, breaker, worker, report
-config/       policy.json（権限）, budget.json（予算・枠）, models.json（ルーティング）, ingest.json（会話の取り込み範囲）, worker.json（無人ワーカー）
+src/fcmacc/   core: db, tasks, audit, memory, usage, router, adapters, redact, cli, watch, schedule, mcp_server, ingest, breaker, worker, report, curate, receipts
+config/       policy.json（権限）, budget.json（予算・枠）, models.json（ルーティング）, ingest.json（会話の取り込み範囲）, worker.json（無人ワーカー）, receipts.json（勘定科目・学習した規則）
 docs/         設計文書とADR
 records/      作業記録・判断記録・未解決事項・監査ログのミラー
 handoff/      引き継ぎ（現在地・雛形・依頼書）
