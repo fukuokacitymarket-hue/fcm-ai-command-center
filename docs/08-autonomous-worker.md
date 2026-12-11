@@ -32,6 +32,16 @@
 - 両方のAIが止まっているとき、その回の実行は打ち切ります。
 - 状態の確認は `bin/fcmacc worker status`、手動で解除するときは `bin/fcmacc worker reset <codex|claude>` です。
 
+## 使えるAI（`bin/fcmacc agents`）
+| AI | 状態 | 使い方 |
+|---|---|---|
+| Claude | 有効（サブスク） | 単体CLI。無人実行は `acceptEdits` |
+| Codex | 有効（サブスク） | `codex exec`、`workspace-write`。週95%で自動停止 |
+| Gemini | **無効**（未導入） | Gemini CLIのアダプターは実装済み。導入にはNode.jsとGoogleでのサインインが要る。無料枠は送信内容が学習に使われる場合があるので、何を送ってよいかをオーナーが決めてから有効にする（#19） |
+| ローカルLLM | **無効**（未導入） | Ollama・mlx_lm.server・LM Studio などOpenAI互換のローカルサーバーを、ループバックアドレスだけに限って呼ぶ。文章処理専用（ファイルは編集しない）。モデル1つで5〜10GB必要だが空きが約21GBのため、ディスク整理（L2）が先（#20） |
+
+有効・無効は `config/models.json` の `agents` で切り替えます。無効のAIはルーターが選ばず、アダプターも実行を拒否します。Geminiの `--yolo`・`-y`・`--approval-mode yolo` は禁止フラグです。
+
 ## 朝の報告（`bin/fcmacc report --notify`、毎日 7:30）
 - 報告は `data/reports/YYYY-MM-DD.md` に書き、macOSの通知で要点を知らせます。
 - 内容：直近24時間のタスク（合格・レビュー待ち・失敗）、L2承認待ち、各AIの遮断状態、会話の取り込み結果、監査ログの検査結果。

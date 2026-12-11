@@ -164,9 +164,9 @@ def _agent_text(agent, res, out_file):
     except ValueError:
         return res.get("stdout") or ""
     if isinstance(d, dict):
-        if d.get("is_error"):
+        if d.get("is_error") or d.get("error"):
             return ""
-        return str(d.get("result") or "")
+        return str(d.get("result") or d.get("response") or "")  # claude/local: result, gemini: response
     return ""
 
 
@@ -183,6 +183,10 @@ def call_agent(conn, route, prompt, cwd, task_id, cfg, write, actor):
                                cwd=cwd, task_id=task_id, live=True, timeout=cfg["task_timeout_seconds"],
                                actor=actor, extra_args=extra,
                                permission_mode=cfg["claude_permission_mode"] if write else "default")
+        elif agent in ("gemini", "local"):
+            res = adapters.run(conn, agent, prompt, model=route.get("model"), effort=route.get("effort"),
+                               cwd=cwd, task_id=task_id, live=True, timeout=cfg["task_timeout_seconds"],
+                               actor=actor, sandbox="on")
         else:
             res = adapters.run(conn, "codex", prompt, model=route.get("model"), effort=route.get("effort"),
                                cwd=cwd, task_id=task_id, live=True, timeout=cfg["task_timeout_seconds"],

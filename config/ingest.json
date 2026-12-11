@@ -6,5 +6,6 @@
   "max_digest_chars": 12000,
   "include_projects": [],
   "exclude_projects": [],
-  "nightly_limit": 40
+  "nightly_limit": 40,
+  "curate_pairs": 50
 }

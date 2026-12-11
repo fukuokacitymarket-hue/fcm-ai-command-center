@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, breaker, db, ingest, mcp_server, memory, paths, report, router, schedule, tasks,
+from . import (adapters, audit, breaker, curate, db, ingest, mcp_server, memory, paths, report, router, schedule, tasks,
                usage, watch, worker)
 
 
@@ -63,6 +63,13 @@ def cmd_memory(a, conn):
     if a.sub == "dedup":
         pairs = memory.dedup(conn, a.threshold, actor=a.actor or "claude:dedup", apply=not a.dry_run)
         print("%d near-duplicates %s" % (len(pairs), "found" if a.dry_run else "superseded"))
+        return
+    if a.sub == "curate":
+        if a.dry_run:
+            for o, n in curate.candidates(conn, a.max):
+                print("#%d %s  ->  #%d %s" % (o["id"], o["title"], n["id"], n["title"]))
+            return
+        print(json.dumps(curate.run(conn, ingest.load_config(), a.max, actor=a.actor or "claude:curate"), ensure_ascii=False))
         return
     if a.sub == "export":
         print(json.dumps(memory.export_markdown(conn, paths.RECORDS_DIR / "knowledge"), ensure_ascii=False))
@@ -172,6 +179,10 @@ def cmd_worker(a, conn):
         print("closed", a.agent)
 
 
+def cmd_agents(a, conn):
+    print(json.dumps(adapters.available_agents(), ensure_ascii=False, indent=1))
+
+
 def cmd_report(a, conn):
     if a.notify:
         path, short = report.write_and_notify(conn, actor=a.actor or "scheduler")
@@ -235,6 +246,8 @@ def main(argv=None):
     x = ms.add_parser("search"); x.add_argument("query"); x.add_argument("--limit", type=int, default=10)
     x = ms.add_parser("dedup"); x.add_argument("--threshold", type=float, default=0.5); x.add_argument("--dry-run", action="store_true")
     ms.add_parser("export")
+    x = ms.add_parser("curate", help="let a small model mark entries replaced by newer ones")
+    x.add_argument("--max", type=int, default=50); x.add_argument("--dry-run", action="store_true")
 
     u = sp.add_parser("usage"); u.add_argument("sub", choices=["collect", "codex", "claude", "watch"]); u.add_argument("--days", type=int, default=7)
 
@@ -258,6 +271,7 @@ def main(argv=None):
     x.add_argument("--live", action="store_true"); x.add_argument("--dry-run", action="store_true")
     x.add_argument("--max", type=int)
 
+    sp.add_parser("agents", help="which AI CLIs are installed / enabled")
     x = sp.add_parser("report", help="morning report of the last 24 hours")
     x.add_argument("--notify", action="store_true", help="write data/reports/<date>.md and notify on macOS")
 
@@ -274,7 +288,7 @@ def main(argv=None):
     {"init": cmd_init, "task": cmd_task, "log": cmd_log, "audit": cmd_audit, "memory": cmd_memory,
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
-     "worker": cmd_worker, "report": cmd_report}[a.cmd](a, conn)
+     "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":

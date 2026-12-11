@@ -1,4 +1,4 @@
-# 共有メモリ：参照先（59件）
+# 共有メモリ：参照先（57件）
 
 `bin/fcmacc memory export` で生成。直接編集せず、DBで直してから書き出す。
 
@@ -127,12 +127,6 @@ https://github.com/fukuokacitymarket-hue/-FCM- がFCM新サイトのコード・
 議事録の管理一覧は、プロジェクトの outputs/recording_minutes/index.html にある(日時・場所候補・全文で検索可能)。風CAMP関連の議事録は 風CAMP_議事録_日時順.html にまとめている。Driveへの記録保存は作業ごとに確認する。
 
 - 確度：medium／日付：2026-11-23／出典：`codex:01a11965-312b-74a0-9581-942f3bd24d1b`／#281
-
-## 特設サイトURL（独自ドメイン）
-
-特設サイトは https://lantern.fukuokacitymarket.com/ で公開中。DNSはエックスサーバーで管理し、SSLも有効。関係者への共有はこのURLで行う。
-
-- 確度：high／日付：2026-11-20／出典：`codex:01a1ee6c-539b-7070-9741-8987f60aa98b`／#299
 
 ## HP制作費の相場確認に使った公開料金
 
@@ -277,12 +271,6 @@ Instagram広告の配信数値は広告管理画面で確認する。2026-10-25�
 会場装飾の参照元。作業フォルダ内の「風Camp-全体装飾ブック.pdf」に、ステージ・会場ゲート・飲食会場の布装飾がまとめられている。
 
 - 確度：high／日付：2026-10-27／出典：`codex:01a157ed-37c7-7a53-ad3a-ce80207f446d`／#262
-
-## 風CAMP特設サイトと会場MAPのURL
-
-特設サイト: fukuokacitymarket.com/kazecamp/（会場MAPは#venue-mapへ）。会場MAP本体: fukuokacitymarket.com/kazecamp-map/。
-
-- 確度：high／日付：2026-10-24／出典：`codex:01a167f2-b532-71d1-9972-8f3a6807a6b5`／#420
 
 ## i-maku幕の入稿仕様
 

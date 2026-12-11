@@ -21,6 +21,7 @@ CODEX_CLI = os.environ.get(
     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
 )
 CLAUDE_CLI = os.environ.get("FCMACC_CLAUDE_CLI", "")  # resolved lazily, see adapters.py
+GEMINI_CLI = os.environ.get("FCMACC_GEMINI_CLI", "")  # not installed as of 2026-12-11
 
 
 def ensure_dirs():

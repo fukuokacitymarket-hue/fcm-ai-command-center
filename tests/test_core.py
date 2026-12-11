@@ -124,6 +124,54 @@ class TestMemoryCuration(unittest.TestCase):
         self.assertIn("codex:x", (out / "lesson.md").read_text(encoding="utf-8"))
 
 
+class TestAgents(unittest.TestCase):
+    def test_prompt_text_is_not_a_flag(self):
+        pol = adapters.load_policy()
+        adapters._check(adapters.build_claude("確認：danger-full-access や --yolo を使っていないか"), pol)
+        with self.assertRaises(adapters.PolicyError):
+            adapters._check(adapters.build_gemini("x") [:-2] + ["--yolo", "--prompt", "x"], pol)
+        with self.assertRaises(adapters.PolicyError):
+            adapters._check(["gemini", "-y", "x"], pol)
+
+    def test_disabled_agents_are_skipped_and_refused(self):
+        routes = router.load_routes()
+        self.assertNotEqual(router.choose("bulk", routes=routes)["agent"], "local")
+        on = json.loads(json.dumps(routes)); on["agents"]["local"]["enabled"] = True
+        self.assertEqual(router.choose("bulk", routes=on)["agent"], "local")
+        self.assertEqual(router.choose("bulk", routes=on)["reviewer_agent"], "claude")
+        with self.assertRaises(adapters.PolicyError):
+            adapters.run(fresh(), "gemini", "x", live=True)
+
+    def test_local_adapter_is_loopback_only(self):
+        with self.assertRaises(adapters.PolicyError):
+            adapters.call_local("x", "m", "http://example.com/v1", 5)
+
+
+class TestCurate(unittest.TestCase):
+    def test_replaced_entry_is_superseded_once(self):
+        from fcmacc import curate
+        c = fresh()
+        old = memory.add(c, "共有サイトの置き場所はMacの一時中継", "Quick Tunnelで公開する", kind="decision",
+                         source="codex:a", observed_at="2026-12-01")
+        new = memory.add(c, "共有サイトの置き場所はLightsail", "Macの一時中継をやめLightsailへ移す", kind="decision",
+                         source="codex:b", observed_at="2026-12-10")
+        memory.add(c, "別件", "LINEのレシート登録", kind="fact", source="codex:c")
+        pairs = curate.candidates(c)
+        self.assertEqual([(o["id"], n["id"]) for o, n in pairs][:1], [(old, new)])
+        seen = []
+
+        def judge(conn, batch, cfg, actor=""):
+            seen.append(len(batch))
+            return [{"pair": i, "relation": "replaces" if (o["id"], n["id"]) == (old, new) else "keep"}
+                    for i, (o, n) in enumerate(batch, 1)]
+        out = curate.run(c, {}, judge_fn=judge)
+        self.assertEqual(out["replaced"], 1)
+        self.assertEqual(c.execute("SELECT superseded_by FROM memory WHERE id=?", (old,)).fetchone()[0], new)
+        self.assertEqual(curate.run(c, {}, judge_fn=judge)["pairs"], 0)  # never asked twice
+        self.assertEqual(curate.parse('組[1]を見た。```json\n[{"pair": 1, "relation": "keep"}, {"pair": 2, "relation": "x"}]\n```'),
+                         [{"pair": 1, "relation": "keep"}])
+
+
 class TestBackup(unittest.TestCase):
     def test_backup_restore(self):
         c = fresh()

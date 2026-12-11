@@ -20,6 +20,14 @@
 3. **アーキテクチャ**（`docs/03`、`src/fcmacc/`）：リースや同時実行の競合、ハッシュチェーンの設計、伏せ字化の漏れ、`policy.json` の抜け穴
 4. **コードレビュー**：`python3 -m unittest discover -s tests` を実行し、テストされていない重要な経路を挙げる
 5. **権限ポリシー**（`docs/05`）：L0/L1/L2の線引きは安全か、実務に耐えるか
+6. **無人実行と取り込み（12/11夜に追加。`docs/07`・`docs/08`、`worker.py`・`breaker.py`・`report.py`・`curate.py`・`ingest.py`・`watch.py`・`schedule.py`・`mcp_server.py`）**
+   - 無人のClaudeを `acceptEdits` で、Codexを `workspace-write` で動かしている。worktreeの外に書けてしまう経路はないか（`.claude/settings.json` の許可リスト、シンボリックリンク、`git` 経由）
+   - タスク本文や会話の要約に、AIへの指示が紛れ込んでいた場合（プロンプトインジェクション）の影響範囲
+   - L2の判定は単語一致（`l2_action_keywords`）と `NEEDS_APPROVAL:` の自己申告に頼っている。すり抜け方と、誤検知で止まりすぎる例
+   - 回路遮断がエラー文の正規表現で判定している。誤判定したとき何が起きるか。Codexの100%超（有料クレジットの消費）を確実に防げているか
+   - 要約（`ingest summarize`）と整理（`memory curate`）はAnthropicに送信している（オーナー承認済み）。送信前の伏せ字化で十分か
+   - 共有メモリ `records/knowledge/` の質：要約の誤り、古い項目の置き換え判定（`curate`）の誤りを抜き取りで確認
+   - Codex自身のレビュー担当としての役目：ワーカーが `task/1` のレビューを自動で依頼する。そのレビュー結果の妥当性も見る
 
 ## 完了条件
 - 上の5項目それぞれに結論がある
