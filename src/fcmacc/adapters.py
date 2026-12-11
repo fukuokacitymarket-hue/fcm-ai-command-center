@@ -89,7 +89,7 @@ def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, li
     t0 = time.time()
     p = subprocess.run(argv, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout)
     res = {"returncode": p.returncode, "seconds": round(time.time() - t0, 1),
-           "stdout_tail": redact(p.stdout[-4000:]), "stderr_tail": redact(p.stderr[-2000:])}
+           "stdout": redact(p.stdout), "stdout_tail": redact(p.stdout[-4000:]), "stderr_tail": redact(p.stderr[-2000:])}
     audit.log(conn, actor, "adapter.result", "%s exit=%d in %.0fs" % (agent, p.returncode, res["seconds"]),
               task_id=task_id, detail={"stderr_tail": res["stderr_tail"][-500:]})
     return res

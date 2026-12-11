@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import paths
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -99,6 +99,32 @@ CREATE TABLE IF NOT EXISTS usage_snapshots (
     detail      TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_usage_provider_ts ON usage_snapshots(provider, ts);
+
+-- Catalog of past AI conversations to import (docs/07-knowledge-import.md).
+-- Metadata only; digests live in data/ingest/ (0600), never in git.
+CREATE TABLE IF NOT EXISTS ingest_sources (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    origin      TEXT NOT NULL,
+    ext_id      TEXT NOT NULL,
+    path        TEXT NOT NULL DEFAULT '',
+    project     TEXT NOT NULL DEFAULT '',
+    title       TEXT NOT NULL DEFAULT '',
+    created_at  TEXT,
+    updated_at  TEXT,
+    model       TEXT NOT NULL DEFAULT '',
+    effort      TEXT NOT NULL DEFAULT '',
+    tokens      INTEGER NOT NULL DEFAULT 0,
+    fingerprint TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'cataloged'
+                CHECK (status IN ('cataloged','extracted','summarized','skipped')),
+    digest_path TEXT,
+    digest_chars INTEGER,
+    memory_ids  TEXT,
+    note        TEXT NOT NULL DEFAULT '',
+    cataloged_at REAL NOT NULL,
+    UNIQUE (origin, ext_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ingest_status ON ingest_sources(status, tokens DESC);
 
 -- Approval requests for L2 actions. Only a human may decide them.
 CREATE TABLE IF NOT EXISTS approvals (

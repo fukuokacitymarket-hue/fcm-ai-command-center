@@ -151,9 +151,14 @@ def evaluate(rl, budget, last_balance=None):
         alerts.append(("warn", "Codex weekly usage %.0f%% >= %d%%: lower effort / route to other agents" % (up, t["downgrade"])))
     elif up >= t["warn"]:
         alerts.append(("notice", "Codex weekly usage %.0f%%" % up))
+    # Holding a credit balance is fine (auto-reload is off since 2026-12-11).
+    # What matters is spending it, or the balance growing (purchase/reload).
     bal = rl.get("credits_balance") or 0
-    if budget["codex"].get("paid_credits_allowed") is False and (rl.get("has_credits") or bal > 0):
-        alerts.append(("critical", "Codex is drawing on paid credits (balance %.2f). Policy: no paid credits without approval. Check Settings > Usage (auto-reload)." % bal))
+    no_paid = budget["codex"].get("paid_credits_allowed") is False
+    if no_paid and up >= 100 and bal > 0:
+        alerts.append(("warn", "Codex weekly quota exhausted: further Codex use draws paid credits (balance %.2f) until reset" % bal))
+    if last_balance is not None and bal < last_balance - 0.01:
+        alerts.append(("critical", "Codex consumed paid credits %.2f -> %.2f. Policy: no paid credits without approval." % (last_balance, bal)))
     if last_balance is not None and bal > last_balance + 1:
         alerts.append(("critical", "Codex credits balance increased %.2f -> %.2f (purchase or auto-reload?)" % (last_balance, bal)))
     return alerts

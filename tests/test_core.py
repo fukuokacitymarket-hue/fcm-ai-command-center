@@ -142,7 +142,15 @@ class TestRouterAndPolicy(unittest.TestCase):
         b = usage.load_budget()
         al = usage.evaluate({"used_percent": 100, "credits_balance": 92.2, "has_credits": True}, b, last_balance=17.9)
         levels = [l for l, _ in al]
-        self.assertEqual(levels.count("critical"), 3)
+        self.assertEqual(levels.count("critical"), 2)   # >=95% and balance increase
+        self.assertEqual(levels.count("warn"), 1)       # exhausted: next use draws credits
+
+    def test_budget_credit_consumption(self):
+        b = usage.load_budget()
+        rl = {"used_percent": 40, "credits_balance": 8.70, "has_credits": True}
+        self.assertEqual(usage.evaluate(rl, b, last_balance=8.70), [])  # held, not spent
+        al = usage.evaluate(dict(rl, credits_balance=7.10), b, last_balance=8.70)
+        self.assertEqual([l for l, _ in al], ["critical"])
 
 
 if __name__ == "__main__":
