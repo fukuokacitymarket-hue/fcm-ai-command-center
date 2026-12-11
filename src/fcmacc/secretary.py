@@ -12,7 +12,7 @@ import json
 import tempfile
 import time
 
-from . import adapters, audit, paths, report, watch
+from . import adapters, audit, breaker, paths, report, schedule, watch
 
 PROMPT = """あなたはFCM（福岡のフリーマーケット等のイベント運営）のオーナーの秘書です。下の材料だけを使って、{kind}の要約を日本語で書いてください。材料にないことは書かない。推測で予定を作らない。
 
@@ -32,7 +32,7 @@ MORNING = """1行目：今日いちばん大事なこと（1文）
 EVENING = """1行目：今日の締めの一言（1文）
 「まだ残っていること」：最大3つ（高優先度の未対応メール、期限が近いもの）
 「明日の朝いちばんにやること」：1つ
-「今夜AIがやること」：無人作業・取り込み・バックアップの予定を1行で"""
+「今夜AIがやること」：材料の「今夜のAIの作業予定」から、タスクを番号つきで最大3行と時刻（利用枠で止まるものはそう書く）"""
 
 
 def upcoming(conn, today, days=7):
@@ -40,6 +40,34 @@ def upcoming(conn, today, days=7):
     return conn.execute("SELECT due, priority, category, sender, subject, summary FROM mail_items "
                         "WHERE status='open' AND due <> '' AND due BETWEEN ? AND ? ORDER BY due, id",
                         (today.isoformat(), end)).fetchall()
+
+
+PLAN_LIMIT = 5
+NIGHT_JOBS = (("worker", "無人作業"), ("ingest", "夜間取り込み"), ("backup", "バックアップ"))
+
+
+def _times(job):
+    """'00:30・04:00' from the launchd calendar of a job in schedule.JOBS."""
+    cal = schedule.JOBS[job].get("StartCalendarInterval") or []
+    cal = [cal] if isinstance(cal, dict) else cal
+    return "・".join("%02d:%02d" % (c.get("Hour", 0), c.get("Minute", 0)) for c in cal) or "随時"
+
+
+def tonight_plan(conn, now=None):
+    """Tonight's AI work, from the task table, the quota breakers and the launchd schedule (facts only)."""
+    now = time.time() if now is None else now
+    status = {"queued": "実装待ち", "review": "レビュー待ち"}
+    rows = conn.execute("SELECT id, title, status, reviewer FROM tasks WHERE status IN ('queued','review') "
+                        "ORDER BY priority DESC, id LIMIT ?", (PLAN_LIMIT,)).fetchall()
+    blocked = [a for a in ("claude", "codex") if breaker.is_open(conn, a, now)]
+    lines = ["## 今夜のAIの作業予定"]
+    lines += ["- #%d %s（%s%s）" % (r["id"], r["title"], status[r["status"]],
+                                  "・%sの枠切れで保留" % r["reviewer"] if r["status"] == "review" and r["reviewer"] in blocked
+                                  else "") for r in rows] or ["なし"]
+    if blocked:
+        lines.append("- 利用枠で停止中：%s" % "、".join(blocked))
+    lines.append("- 時刻：" + "、".join("%s %s" % (name, _times(job)) for job, name in NIGHT_JOBS))
+    return "\n".join(lines)
 
 
 def build_context(conn, now=None):
@@ -50,6 +78,7 @@ def build_context(conn, now=None):
     up = upcoming(conn, today)
     lines += ["- %s [%s/%s] %s「%s」— %s" % (r["due"], r["priority"], r["category"], r["sender"], r["subject"],
                                              r["summary"]) for r in up] or ["なし"]
+    lines += ["", tonight_plan(conn, now)]
     return "\n".join(lines)
 
 

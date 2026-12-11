@@ -32,6 +32,15 @@ class TestRedact(unittest.TestCase):
         for leak in ["sk-ant-abc", "ghp_abc", "hunter2", "4111 1111"]:
             self.assertNotIn(leak, r)
 
+    def test_masks_aws_access_key_id(self):
+        # AWS公式ドキュメントのサンプル値（実在の鍵ではない）
+        for key in ["AKIAIOSFODNN7EXAMPLE", "ASIAIOSFODNN7EXAMPLE"]:
+            r = redact(f"aws id {key} end")
+            self.assertNotIn(key, r)
+            self.assertIn("<REDACTED>", r)
+        for keep in ["AKIAIOSFODNN7EXAMP", "ASIA1234", "ASIAN markets", "Asia pacific", "AKIAIOSFODNN7EXAMPLEX"]:
+            self.assertEqual(redact(keep), keep)
+
     def test_plain_text_unchanged(self):
         self.assertEqual(redact("FCMサイトのレビュー"), "FCMサイトのレビュー")
 
