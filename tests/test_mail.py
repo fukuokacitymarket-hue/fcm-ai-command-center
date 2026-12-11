@@ -54,5 +54,26 @@ class TestMail(unittest.TestCase):
         self.assertIn("abc", sent[1][0])  # second run is told to skip processed threads
 
 
+    def test_answered_threads_are_closed_and_unknown_ids_ignored(self):
+        self.conn.execute("INSERT INTO mail_items(thread_id, category, priority, processed_at) VALUES "
+                          "('old1','要返信','高',0), ('old2','要返信','高',0)")
+        seen = []
+
+        def fake_run(conn, agent, prompt, **kw):
+            seen.append(prompt)
+            text = "結果\n```json\n[]\n```\n```json\n{\"closed\": [\"old1\", \"nope\"]}\n```"
+            return {"returncode": 0, "stdout": json.dumps({"result": text})}
+        out = mail.triage(self.conn, self.cfg, live=True, run_fn=fake_run)
+        self.assertEqual(out["closed"], 1)
+        st = dict(self.conn.execute("SELECT thread_id, status FROM mail_items").fetchall())
+        self.assertEqual((st["old1"], st["old2"]), ("done", "open"))
+        self.assertNotIn("nope", st)
+        self.assertIn("old2", seen[0])                     # open threads are offered for the check
+        self.assertIn("info@fukuokacitymarket.com", seen[0])
+
+    def test_reply_without_closed_block_still_works(self):
+        self.assertEqual(mail.parse_closed("[]"), [])
+        self.assertEqual(mail.parse_closed('x {"closed": "bad"}'), [])
+
 if __name__ == "__main__":
     unittest.main()
