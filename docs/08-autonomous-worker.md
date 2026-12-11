@@ -70,3 +70,14 @@ bin/fcmacc worker run --live --max 1
 bin/fcmacc report                   # 報告を画面に出す
 git log task/<番号>                 # 成果を確認（合格すれば自動でmainへ取り込まれる）
 ```
+
+## API のないレビュー担当（Muse）へのリレー
+Codex の枠が切れている間は、Muse（Meta、別ベンダー）にレビューを頼めます。Muse には API がないので、ファイルを渡して答えを取り込みます。
+1. `bin/fcmacc review packet [--tasks 9,10]`：レビュー待ちのタスクごとに、仕様・引き継ぎメモ・前回の指摘・差分（records を除く）を1つのテキストにまとめ、`data/reports/review-packet-<日時>.txt` に書きます。秘密情報らしい値は伏せ字にします。
+2. そのファイルを Muse（muse.ai、ログイン済みのブラウザ）に添付して送ります。
+3. Muse の答えのうち、`[{"task": N, "accept": true/false, "notes": "…"}]` を取り込みます：`bin/fcmacc review import <答えのファイル>`（標準入力なら `-`）。
+   - reviewer='muse' として記録します。
+   - レビュー待ちでない番号や、作業者自身による判定は無視します。
+   - 不合格のタスクは、指摘つきで待ち行列に戻ります。
+4. 合格したタスクは、これまでどおりテストのうえで main へ取り込みます（夜のワーカー、または `worker.merge_one`）。
+
