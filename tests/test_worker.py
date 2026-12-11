@@ -237,6 +237,28 @@ class TestAutoMerge(Base):
         self.assertIn("承認待ち", path.read_text(encoding="utf-8"))
         self.assertEqual(sent, [short])
 
+    def test_report_shows_merged_waiting_and_redone(self):
+        now = time.time()
+        a = tasks.add(self.conn, "取り込んだ作業", "")
+        b = tasks.add(self.conn, "合格した作業", "")
+        c = tasks.add(self.conn, "衝突した作業", "")
+        self.conn.execute("UPDATE tasks SET status='done', merged_at=?, merge_note='merged 1a2b3c4d5e', updated_at=? "
+                          "WHERE id=?", (now, now, a))
+        d = tasks.add(self.conn, "解消して再レビュー中の作業", "")
+        e = tasks.add(self.conn, "テストで戻った作業", "")
+        self.conn.execute("UPDATE tasks SET status='review', merge_note='衝突を解消（claude）：x。再レビュー待ち', "
+                          "updated_at=? WHERE id=?", (now, d))
+        self.conn.execute("UPDATE tasks SET status='queued', merge_note='取り込み後のテストが不合格：E', updated_at=? "
+                          "WHERE id=?", (now, e))
+        self.conn.execute("UPDATE tasks SET status='done', updated_at=? WHERE id=?", (now, b))
+        self.conn.execute("UPDATE tasks SET status='queued', merge_note='mainと衝突', updated_at=? WHERE id=?", (now, c))
+        text, _ = report.daily(self.conn, now=now)
+        self.assertIn("mainへ取り込み済み：\n- #%d 取り込んだ作業（コミット 1a2b3c4d5e）" % a, text)
+        self.assertIn("取り込み待ち（夜のワーカーがテスト後に取り込む）：\n- #%d 合格した作業" % b, text)
+        self.assertIn("取り込めず作り直し：\n- #%d 衝突した作業 — mainと衝突" % c, text)
+        self.assertIn("- #%d テストで戻った作業 — 取り込み後のテストが不合格" % e, text)
+        self.assertNotIn("解消して再レビュー中の作業 —", text)          # a resolved conflict is not a redo
+
 
 if __name__ == "__main__":
     unittest.main()

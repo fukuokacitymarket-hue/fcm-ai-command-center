@@ -15,6 +15,12 @@ def _count(conn, sql, args=()):
     return conn.execute(sql, args).fetchone()[0]
 
 
+def _commit_of(note):
+    """'merged 1a2b3c4d5e' -> 'コミット 1a2b3c4d5e' (merge_note is written by worker.merge_one)."""
+    parts = (note or "").split()
+    return "コミット " + parts[1] if len(parts) == 2 and parts[0] == "merged" else (note or "コミット不明")
+
+
 def daily(conn, now=None, hours=24):
     now = time.time() if now is None else now
     since = now - hours * 3600
@@ -27,10 +33,23 @@ def daily(conn, now=None, hours=24):
         lines.append("、".join("%s %d件" % (k, v) for k, v in sorted(by_status.items())))
     else:
         lines.append("なし")
-    done = conn.execute("SELECT id, title FROM tasks WHERE status='done' AND updated_at >= ? ORDER BY id", (since,)).fetchall()
+    merged = conn.execute("SELECT id, title, merge_note FROM tasks WHERE merged_at >= ? ORDER BY id", (since,)).fetchall()
+    if merged:
+        lines += ["", "mainへ取り込み済み："] + ["- #%d %s（%s）" % (r["id"], r["title"], _commit_of(r["merge_note"]))
+                                                for r in merged]
+    done = conn.execute("SELECT id, title, merge_note FROM tasks WHERE status='done' AND merged_at IS NULL "
+                        "AND updated_at >= ? ORDER BY id", (since,)).fetchall()
     if done:
-        lines += ["", "レビュー合格（ブランチ `task/<番号>` に残っている。mainへの取り込みは人が判断）："]
-        lines += ["- #%d %s" % (r["id"], r["title"]) for r in done]
+        lines += ["", "レビュー合格・取り込み待ち（夜のワーカーがテスト後に取り込む）："]
+        lines += ["- #%d %s%s" % (r["id"], r["title"], "（%s）" % r["merge_note"] if r["merge_note"] else "")
+                  for r in done]
+    # sent back by the merge step: a conflict or failing tests (a resolved conflict waiting for re-review is not one)
+    redo = conn.execute("SELECT id, title, merge_note FROM tasks WHERE merged_at IS NULL AND status IN ('queued','review') "
+                        "AND (merge_note LIKE '%衝突%' OR merge_note LIKE '%テストが不合格%') "
+                        "AND merge_note NOT LIKE '衝突を解消%' AND updated_at >= ? ORDER BY id", (since,)).fetchall()
+    if redo:
+        lines += ["", "取り込めず作り直し："] + ["- #%d %s — %s" % (r["id"], r["title"], r["merge_note"][:120])
+                                                for r in redo]
     waiting = conn.execute("SELECT id, title, reviewer FROM tasks WHERE status='review' ORDER BY id").fetchall()
     if waiting:
         lines += ["", "レビュー待ち："] + ["- #%d %s（担当 %s）" % (r["id"], r["title"], r["reviewer"]) for r in waiting]
@@ -40,6 +59,22 @@ def daily(conn, now=None, hours=24):
     appr = conn.execute("SELECT id, task_id, action, reason FROM approvals WHERE status='pending' ORDER BY id").fetchall()
     lines += ["", "## 承認待ち（L2）"]
     lines += ["- 承認#%d（タスク#%s）%s — %s" % (r["id"], r["task_id"], r["action"], r["reason"]) for r in appr] or ["なし"]
+
+    def reason(task_id, kind):
+        row = conn.execute("SELECT summary FROM events WHERE task_id=? AND kind=? ORDER BY id DESC LIMIT 1",
+                           (task_id, kind)).fetchone()
+        return row["summary"].split(": ", 1)[-1][:120] if row else "理由の記録なし"
+    held = conn.execute("SELECT id, title FROM tasks WHERE status='blocked_approval' AND id NOT IN "
+                        "(SELECT task_id FROM approvals WHERE status='pending' AND task_id IS NOT NULL) "
+                        "ORDER BY id").fetchall()
+    handed = conn.execute("SELECT id, title, avoid_agent FROM tasks WHERE avoid_agent IS NOT NULL "
+                          "AND status IN ('queued','claimed') ORDER BY id").fetchall()
+    lines += ["", "## 保留・別AIへの引き継ぎ"]
+    lines += ["- 保留 #%d %s — %s" % (r["id"], r["title"], reason(r["id"], "autopilot.task_blocked")) for r in held]
+    lines += ["- 引き継ぎ #%d %s（%s以外が担当）— %s" % (r["id"], r["title"], r["avoid_agent"],
+                                                 reason(r["id"], "autopilot.handoff")) for r in handed]
+    if not held and not handed:
+        lines.append("なし")
 
     lines += ["", "## 使用枠"]
     for a in breaker.AGENTS:
@@ -78,6 +113,12 @@ def daily(conn, now=None, hours=24):
     mails = conn.execute("SELECT priority, category, draft, sender, subject, summary FROM mail_items WHERE status='open' "
                          "AND category IN ('要返信','要対応','請求・支払') ORDER BY CASE priority WHEN '高' THEN 0 "
                          "WHEN '中' THEN 1 ELSE 2 END, id DESC LIMIT 10").fetchall()
+    from . import sitekb
+    kind = {"changed": "更新", "added": "新規", "removed": "削除"}
+    changes = sitekb.recent_changes(conn, since=now - 86400)[-10:]
+    lines += ["", "## 公式サイトの更新（直近24時間）"]
+    lines += ["- [%s] %s（%s）" % (kind.get(c["change"], c["change"]), c["title"] or c["url"], c["url"])
+              for c in reversed(changes)] or ["なし"]
     lines += ["", "## メール（対応が要るもの）"]
     lines += ["- [%s/%s]%s %s「%s」— %s" % (m["priority"], m["category"], "（下書きあり）" if m["draft"] else "",
                                            m["sender"], m["subject"], m["summary"]) for m in mails] or ["なし"]

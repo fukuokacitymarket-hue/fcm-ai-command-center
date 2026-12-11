@@ -159,6 +159,8 @@ def refresh(conn, cfg=None, fetch=None, actor="scheduler", sleep=time.sleep):
     queue = [_norm(p, cfg["base"]) for p in cfg["start_pages"]]
     seen, stats, failed = set(), {"pages": 0, "changed": 0, "removed": 0, "failed": 0}, []
     now = time.time()
+    initial = conn.execute("SELECT count(*) FROM site_pages").fetchone()[0] == 0
+    changes = []
     while queue and len(seen) < cfg["max_pages"]:
         url = queue.pop(0)
         if url in seen or not wanted(url, cfg) or not robots.can_fetch(UA, url):
@@ -193,6 +195,7 @@ def refresh(conn, cfg=None, fetch=None, actor="scheduler", sleep=time.sleep):
             conn.execute("UPDATE site_pages SET fetched_at=? WHERE url=?", (now, url))
             continue
         stats["changed"] += 1
+        changes.append({"ts": now, "url": url, "title": title, "change": "changed" if row else "added"})
         conn.execute("DELETE FROM site_chunks WHERE url=?", (url,))
         conn.execute("INSERT INTO site_pages(url, title, hash, fetched_at, chars) VALUES (?,?,?,?,?) "
                      "ON CONFLICT(url) DO UPDATE SET title=excluded.title, hash=excluded.hash, "
@@ -202,11 +205,17 @@ def refresh(conn, cfg=None, fetch=None, actor="scheduler", sleep=time.sleep):
                          (url, title, heading, body))
     # a page is dropped only after a complete, failure-free crawl, so a network hiccup never erases rules
     if not queue and not stats["failed"] and stats["pages"]:
-        for r in conn.execute("SELECT url FROM site_pages").fetchall():
+        for r in conn.execute("SELECT url, title FROM site_pages").fetchall():
             if r["url"] not in seen:
+                changes.append({"ts": now, "url": r["url"], "title": r["title"], "change": "removed"})
                 conn.execute("DELETE FROM site_chunks WHERE url=?", (r["url"],))
                 conn.execute("DELETE FROM site_pages WHERE url=?", (r["url"],))
                 stats["removed"] += 1
+    if changes and not initial:  # the first import is not news
+        log = recent_changes(conn) + changes
+        conn.execute("INSERT INTO meta(key, value) VALUES ('site_changes', ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (json.dumps(log[-50:], ensure_ascii=False),))
     conn.execute("INSERT INTO meta(key, value) VALUES ('site_refreshed_at', ?) "
                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(now),))
     audit.log(conn, actor, "site.refresh", "official site rules: %(pages)d pages, %(changed)d changed, "
@@ -214,6 +223,13 @@ def refresh(conn, cfg=None, fetch=None, actor="scheduler", sleep=time.sleep):
     if failed:
         audit.log(conn, actor, "site.refresh_failed", "; ".join(failed)[:1000], mirror=False)
     return dict(stats, failed_urls=failed)
+
+
+def recent_changes(conn, since=None):
+    """Changes of the official site recorded by refresh (newest last), optionally since a timestamp."""
+    row = conn.execute("SELECT value FROM meta WHERE key='site_changes'").fetchone()
+    log = json.loads(row["value"]) if row else []
+    return [c for c in log if since is None or c["ts"] >= since]
 
 
 def refresh_if_stale(conn, max_age=20 * 3600, **kw):
