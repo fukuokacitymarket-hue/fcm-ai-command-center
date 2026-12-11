@@ -1,0 +1,22 @@
+{
+  "_doc": "Enforced by src/fcmacc/adapters.py and tasks.py. Human-readable version: docs/05-permission-policy.md",
+  "version": 1,
+  "forbidden_cli_flags": [
+    "--dangerously-bypass-approvals-and-sandbox",
+    "danger-full-access",
+    "--dangerously-skip-permissions",
+    "bypassPermissions"
+  ],
+  "max_prompt_chars": 60000,
+  "codex":  { "default_sandbox": "workspace-write" },
+  "claude": { "default_permission_mode": "default" },
+  "risk_levels": {
+    "L0": "autonomous: read, edit inside this repo or a worktree, run tests, local commits, non-main branches",
+    "L1": "autonomous + logged + independent review: push feature branches / open PRs on private repos, scheduled jobs, read-only external APIs",
+    "L2": "human approval required: any spend, merge/deploy to production, external send (email/LINE/post), secrets, permission expansion, destructive or irreversible ops on existing environments, financial data writes"
+  },
+  "l2_action_keywords": [
+    "purchase", "credit", "billing", "deploy", "production", "merge to main", "send email", "send_email",
+    "post", "publish", "delete", "rm -rf", "force push", "secret", "token", "permission", "bank", "transfer"
+  ]
+}

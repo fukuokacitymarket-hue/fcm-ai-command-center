@@ -1,0 +1,21 @@
+{
+  "_doc": "Usage governance. Contracted subscription allowance first; pay-as-you-go is OFF unless a human approves.",
+  "version": 1,
+  "codex": {
+    "plan": "ChatGPT Pro (local plan_type=promax)",
+    "paid_credits_allowed": false,
+    "weekly_thresholds_percent": { "warn": 60, "downgrade": 80, "stop_noncritical": 95 },
+    "pace_target": "weekly used% should not exceed (elapsed days / 7) * 100 + 10"
+  },
+  "claude": {
+    "plan": "Claude Max (organizationType=claude_max)",
+    "extra_usage_enabled": false,
+    "paid_extra_usage_allowed": false,
+    "note": "No local quota telemetry; check /usage in Claude Code. Shared pool across Claude apps and Claude Code."
+  },
+  "context": {
+    "max_thread_age_days": 2,
+    "max_context_fill_percent": 60,
+    "rule": "When a thread exceeds either limit: write a handoff packet (<= 2,000 tokens) and start a fresh thread."
+  }
+}

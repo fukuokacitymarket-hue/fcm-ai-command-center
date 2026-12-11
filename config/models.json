@@ -1,0 +1,49 @@
+{
+  "_doc": "Router table (src/fcmacc/router.py). ladder[0] is the default; escalate only with a reason. Model ids as seen locally 2026-12-11; re-verify when vendors change names.",
+  "version": 1,
+  "effort_order": ["low", "medium", "high", "xhigh"],
+  "quota_policy": { "lower_effort_at_percent": 80, "skip_agent_at_percent": 95 },
+  "classes": {
+    "general": {
+      "ladder": [
+        { "agent": "claude", "model": "claude-sonnet-5-5", "effort": "medium" },
+        { "agent": "codex",  "model": "gpt-6-astra",       "effort": "medium" },
+        { "agent": "claude", "model": "claude-opus-5-5",   "effort": "high" }
+      ]
+    },
+    "architecture": {
+      "ladder": [
+        { "agent": "claude", "model": "claude-fable-5-2", "effort": "high" },
+        { "agent": "codex",  "model": "gpt-6.1-sol",      "effort": "high" }
+      ],
+      "reviewer_agent": "codex"
+    },
+    "implementation": {
+      "ladder": [
+        { "agent": "codex",  "model": "gpt-6-astra",     "effort": "medium" },
+        { "agent": "claude", "model": "claude-opus-5-5", "effort": "medium" },
+        { "agent": "codex",  "model": "gpt-6-astra",     "effort": "high" }
+      ],
+      "reviewer_agent": "claude"
+    },
+    "review": {
+      "ladder": [
+        { "agent": "claude", "model": "claude-opus-5-5", "effort": "high" },
+        { "agent": "codex",  "model": "gpt-6-astra",     "effort": "high" }
+      ]
+    },
+    "bulk": {
+      "_doc": "summaries, classification, log triage, imports",
+      "ladder": [
+        { "agent": "claude", "model": "claude-haiku-5-5", "effort": "low" },
+        { "agent": "codex",  "model": "gpt-6-luna",       "effort": "low" }
+      ]
+    },
+    "research": {
+      "ladder": [
+        { "agent": "claude", "model": "claude-opus-5-5", "effort": "medium" },
+        { "agent": "codex",  "model": "gpt-6-astra",     "effort": "medium" }
+      ]
+    }
+  }
+}
