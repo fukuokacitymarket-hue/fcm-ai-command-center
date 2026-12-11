@@ -10,7 +10,7 @@
 - Codexの有料クレジット：オーナーが自動リロードをオフにした（12/11、オーナーの報告）。残高は約8.70のまま残る。監視は残高の減少（消費）と増加（課金）で通知する。週次枠は100%なので、**12/13 01:47 JST のリセットまでCodexは使わない**（使うとクレジットを消費する）。
 - 過去のAI会話の取り込み：目録と抽出を実装（`bin/fcmacc ingest`、`docs/07-knowledge-import.md`）。目録はCodex 398件・Claude Code 23件。Codexの古い記録361件はzstd圧縮で、展開手段の導入待ち（#14）。要約（Anthropicへの送信）は範囲が決まるまで止めてある（#15）。
 - Drive「AI共通開発室」への登録：**未同期**（ユーザー確認待ち）。
-- GitHub：非公開リポジトリ `fukuokacitymarket-hue/fcm-ai-command-center` に反映済み（2026-12-11、ClaudeのGitHubコネクタ経由）。このMacから直接 `git push` すると403になる（キーチェーンの認証の出所が不明。未解決 #12）。それまではClaudeのGitHubコネクタでpushする。元のローカル履歴はブランチ `archive/pre-connector-push`。GitHub上の `bin/fcmacc` は実行権限なし（`sh bin/fcmacc` で実行）。権限の変更（オーナーの指示で実施）：GitHubアプリ「Claude」の対象に本リポジトリを追加、「Claude Github MCP Connector」を本リポジトリ1件だけを対象にインストール。「ChatGPT Codex Connector」は元から全リポジトリで読み書き可能なので、Codexはこのリポジトリを使える。
+- GitHub：非公開リポジトリ `fukuokacitymarket-hue/fcm-ai-command-center`。2026-12-11 夜からこのMacから直接 `git push` できる（#12 解決）。`bin/fcmacc` の実行権限もGitHubに反映済み。それまでの反映はClaudeのGitHubコネクタ経由で、元のローカル履歴はブランチ `archive/pre-connector-push`。GitHubアプリの権限：「Claude」の対象に本リポジトリを追加、「Claude Github MCP Connector」は本リポジトリ1件だけ。「ChatGPT Codex Connector」は元から全リポジトリで読み書き可能なので、Codexもこのリポジトリを使える。
 
 ## 次の一手
 1. （人間）zstd展開ツールの導入を承認するか（#14）、要約で送ってよい範囲を決める（#15）
