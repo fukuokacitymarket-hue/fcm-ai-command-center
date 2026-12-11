@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, autopilot, breaker, curate, db, ingest, mail, mcp_server, memory, paths, disk, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
+from . import (adapters, audit, autopilot, breaker, curate, db, handoff, ingest, mail, mcp_server, memory, paths, disk, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
                usage, watch, worker)
 
 
@@ -353,6 +353,14 @@ def cmd_site(a, conn):
                                  "FROM site_pages ORDER BY url").fetchall(), ["url", "title", "chars", "fetched"])
 
 
+def cmd_handoff(a, conn):
+    n, lim, over = handoff.check()
+    print("handoff/CURRENT.md: 約%dトークン（上限%d）%s" % (n, lim, "【超過】" if over else "OK"))
+    if over:
+        print(handoff.warning())
+        raise SystemExit(1)
+
+
 def cmd_disk(a, conn):
     if a.sub == "status":
         cfg = disk.load_config()
@@ -526,6 +534,8 @@ def main(argv=None):
     x = sp.add_parser("review", help="review relay for reviewers without an API, e.g. Muse (docs/08)")
     x.add_argument("sub", choices=["packet", "import"]); x.add_argument("file", nargs="?")
     x.add_argument("--tasks", help="comma-separated task ids (packet)"); x.add_argument("--reviewer", default="muse")
+    x = sp.add_parser("handoff", help="check handoff/CURRENT.md stays within 2,000 tokens")
+    x.add_argument("sub", choices=["check"])
     x = sp.add_parser("disk", help="disk watch and approval-gated backup clean-up (docs/13)")
     x.add_argument("sub", choices=["status", "plan", "request", "apply"]); x.add_argument("id", nargs="?", type=int)
     x = sp.add_parser("approval", help="list / approve / reject L2 approvals (approve needs --actor human:<name>)")
@@ -566,7 +576,7 @@ def main(argv=None):
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
      "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
-     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "approval": cmd_approval,
+     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "handoff": cmd_handoff, "approval": cmd_approval,
      "goal": cmd_goal, "session": cmd_session, "hook": cmd_hook, "review": cmd_review}[a.cmd](a, conn)
 
 
