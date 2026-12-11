@@ -5,7 +5,7 @@ import json
 import sys
 import time
 
-from . import adapters, audit, db, memory, paths, router, tasks, usage
+from . import adapters, audit, db, mcp_server, memory, paths, router, schedule, tasks, usage, watch
 
 
 def _actor(a):
@@ -75,6 +75,28 @@ def cmd_usage(a, conn):
         print(json.dumps(usage.codex_threads_summary(a.days), ensure_ascii=False, indent=1))
     elif a.sub == "claude":
         print(json.dumps(usage.claude_summary(a.days), ensure_ascii=False, indent=1))
+    elif a.sub == "watch":
+        notified, alerts = watch.run(conn, actor=a.actor or "scheduler")
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), "alerts=%d" % len(alerts), "notified=%s" % notified)
+
+
+def cmd_schedule(a, conn):
+    jobs = [a.job] if a.job else list(schedule.JOBS)
+    for j in jobs:
+        if a.sub == "install":
+            print("installed", schedule.install(j))
+            audit.log(conn, _actor(a), "schedule.install", "launchd job %s installed" % schedule.label(j))
+        elif a.sub == "uninstall":
+            print("removed", schedule.uninstall(j))
+            audit.log(conn, _actor(a), "schedule.uninstall", "launchd job %s removed" % schedule.label(j))
+        elif a.sub == "status":
+            print(json.dumps(schedule.status(j), ensure_ascii=False))
+        else:
+            print(json.dumps(schedule.build_plist(j), ensure_ascii=False, indent=1))
+
+
+def cmd_mcp(a, conn):
+    mcp_server.serve(conn)
 
 
 def cmd_route(a, conn):
@@ -131,7 +153,7 @@ def main(argv=None):
     x.add_argument("--source"); x.add_argument("--confidence", default="medium", choices=["high", "medium", "low"])
     x = ms.add_parser("search"); x.add_argument("query"); x.add_argument("--limit", type=int, default=10)
 
-    u = sp.add_parser("usage"); u.add_argument("sub", choices=["collect", "codex", "claude"]); u.add_argument("--days", type=int, default=7)
+    u = sp.add_parser("usage"); u.add_argument("sub", choices=["collect", "codex", "claude", "watch"]); u.add_argument("--days", type=int, default=7)
 
     x = sp.add_parser("route"); x.add_argument("task_class"); x.add_argument("--escalate", type=int, default=0)
     x.add_argument("--offline", action="store_true")
@@ -143,10 +165,16 @@ def main(argv=None):
     b = sp.add_parser("backup"); b.add_argument("sub", choices=["now", "restore"]); b.add_argument("--file")
     sp.add_parser("recover")
 
+    x = sp.add_parser("schedule"); x.add_argument("sub", choices=["install", "uninstall", "status", "show"])
+    x.add_argument("--job", choices=sorted(schedule.JOBS))
+
+    sp.add_parser("mcp", help="run the shared-memory MCP server on stdio")
+
     a = p.parse_args(argv)
     conn = db.open_db()
     {"init": cmd_init, "task": cmd_task, "log": cmd_log, "audit": cmd_audit, "memory": cmd_memory,
-     "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover}[a.cmd](a, conn)
+     "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
+     "schedule": cmd_schedule, "mcp": cmd_mcp}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":
