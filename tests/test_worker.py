@@ -112,7 +112,67 @@ class TestWorker(Base):
         self.assertEqual(self.calls[-1][:3], ("codex", "review", "read-only"))
         main_log = subprocess.run(["git", "log", "--oneline", "main"], cwd=str(paths.ROOT),
                                   capture_output=True, text=True).stdout
-        self.assertNotIn("task #", main_log)  # never merged by the worker
+        self.assertNotIn("task #", main_log)  # no remote in this test: nothing merged
+
+
+class TestAutoMerge(Base):
+    def setUp(self):
+        super().setUp()
+        origin = self.tmp / "origin.git"
+        git(self.tmp, "init", "-q", "--bare", "-b", "main", str(origin))
+        git(paths.ROOT, "remote", "add", "origin", str(origin))
+        git(paths.ROOT, "push", "-q", "origin", "main")
+        self.origin = origin
+        self.saved_cfg = worker.load_config
+        base = self.saved_cfg()
+        self.cfg = dict(base, auto_merge=True, remote="origin", merge_test_cmd=["true"])
+        worker.load_config = lambda: dict(self.cfg)
+
+    def tearDown(self):
+        worker.load_config = self.saved_cfg
+        super().tearDown()
+
+    def origin_log(self):
+        return subprocess.run(["git", "log", "--oneline", "main"], cwd=str(self.origin),
+                              capture_output=True, text=True).stdout
+
+    def test_reviewed_branch_is_merged_pushed_and_checkout_follows(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)          # exec -> review
+        out = worker.run(self.conn, live=True, max_tasks=1)    # review accepted -> merge
+        self.assertIn({"task": tid, "merge": "merged"}, out["steps"])
+        self.assertIn("task #%d" % tid, self.origin_log())
+        self.assertTrue((paths.ROOT / "out.txt").exists())     # clean main checkout fast-forwarded
+        self.assertIsNotNone(tasks.get(self.conn, tid)["merged_at"])
+        self.assertFalse((worker.worktree_root() / ("task-%d" % tid)).exists())
+        self.assertNotIn("merge", json.dumps(worker.run(self.conn, live=True, max_tasks=1)["steps"]))  # once
+
+    def test_failing_tests_after_merge_requeue_on_fresh_main(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        self.cfg["merge_test_cmd"] = ["false"]
+        worker.run(self.conn, live=True, max_tasks=1)
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        self.assertIn({"task": tid, "merge": "tests-failed"}, out["steps"])
+        self.assertIn({"task": tid, "result": "submitted"}, out["steps"])   # redone on a fresh branch
+        t = tasks.get(self.conn, tid)
+        self.assertEqual(t["attempts"], 2)
+        self.assertIn("テストが不合格", t["merge_note"])
+        self.assertNotIn("task", self.origin_log())
+
+    def test_conflict_with_newer_main_requeues(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)
+        (paths.ROOT / "out.txt").write_text("someone else\n")   # main changes the same file meanwhile
+        git(paths.ROOT, "add", "-A")
+        git(paths.ROOT, "commit", "-q", "-m", "other")
+        git(paths.ROOT, "push", "-q", "origin", "main")
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        self.assertIn({"task": tid, "merge": "conflict"}, out["steps"])
+        self.assertIn({"task": tid, "result": "submitted"}, out["steps"])
+        self.assertIn("衝突", tasks.get(self.conn, tid)["merge_note"])
 
     def test_rejection_requeues_with_notes(self):
         tid = tasks.add(self.conn, "作業", "")

@@ -242,6 +242,8 @@ def connect(db_path=None):
 # Columns added after a table first shipped: (table, column, definition). Applied idempotently.
 ADDED_COLUMNS = [
     ("mail_items", "due", "TEXT NOT NULL DEFAULT ''"),
+    ("tasks", "merged_at", "REAL"),
+    ("tasks", "merge_note", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
