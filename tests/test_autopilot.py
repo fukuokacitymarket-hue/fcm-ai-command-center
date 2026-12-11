@@ -225,10 +225,25 @@ class TestScenarios(AutopilotCase):
         autopilot.set_goal(self.conn, "A", [a], MAIN)
         self.start(a)
         self.progress(a)
-        self.hook(msg="#%d には手を付けません。別の会話が作業中です。" % a)
-        self.hook(msg="#%d には手を付けません。別の会話が作業中です。" % a)
+        same = "#%d の実装を続けます。テストを足して、レビューに出します。" % a
+        self.assertEqual(self.hook(msg=same)["decision"], "block")
+        self.progress(a)
         autopilot.prompt_hook(self.conn, {"session_id": MAIN, "prompt": "状況は？"})
-        self.assertEqual(autopilot.get_session(self.conn, MAIN)["state"].get("same"), 0)
+        st = autopilot.get_session(self.conn, MAIN)["state"]
+        self.assertEqual((st.get("same"), st.get("last_msg")), (0, ""))
+        self.assertEqual(self.hook(msg=same)["decision"], "block")     # answering the owner the same way is not idling
+        self.progress(a)
+        self.assertIsNone(self.hook(msg=same))                          # but saying it again unprompted is
+
+    def test_session_end_leaves_a_task_taken_over_by_another_session(self):
+        a = tasks.add(self.conn, "作業A", "")
+        autopilot.set_goal(self.conn, "A", [a], MAIN)
+        autopilot.set_goal(self.conn, "A", [a], OTHER)
+        self.start(a, now=time.time() - 3 * 3600)                       # MAIN's lease ran out long ago
+        self.start(a, sid=OTHER)                                         # OTHER took it over
+        self.assertEqual(autopilot.session_end_hook(self.conn, {"session_id": MAIN}), 0)
+        self.assertEqual(tasks.get(self.conn, a)["owner_session_id"], OTHER)
+        self.assertEqual(autopilot.session_end_hook(self.conn, {"session_id": "never-registered"}), 0)
 
     def test_s10_all_tasks_complete(self):
         a = tasks.add(self.conn, "作業A", "")
