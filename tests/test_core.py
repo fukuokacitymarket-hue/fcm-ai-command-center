@@ -144,12 +144,13 @@ class TestAgents(unittest.TestCase):
         self.assertEqual(router.choose("bulk", routes=on)["reviewer_agent"], "claude")
         with self.assertRaises(adapters.PolicyError):
             adapters.run(fresh(), "local", "x", live=True)
-        old = adapters.paths.GEMINI_CLI
+        old, old_cfg = adapters.paths.GEMINI_CLI, adapters.agent_config
         adapters.paths.GEMINI_CLI = "/nonexistent/gemini"
+        adapters.agent_config = lambda agent: {"enabled": True}
         try:  # a missing CLI is a failed run, not a crash
             self.assertEqual(adapters.run(fresh(), "gemini", "x", live=True)["returncode"], 127)
         finally:
-            adapters.paths.GEMINI_CLI = old
+            adapters.paths.GEMINI_CLI, adapters.agent_config = old, old_cfg
 
     def test_local_adapter_is_loopback_only(self):
         with self.assertRaises(adapters.PolicyError):

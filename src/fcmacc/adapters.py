@@ -172,7 +172,7 @@ def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, li
     else:
         raise ValueError("unknown agent %s (supported: codex, claude, gemini, local)" % agent)
     if agent in ("gemini", "local") and not agent_config(agent).get("enabled", False):
-        raise PolicyError("%s is disabled in config/models.json (owner decision pending)" % agent)
+        raise PolicyError("%s is disabled in config/models.json" % agent)
     _check(argv, policy)
     if len(prompt) > policy["max_prompt_chars"]:
         raise PolicyError("prompt too large (%d chars). Send a handoff packet, not a transcript." % len(prompt))
