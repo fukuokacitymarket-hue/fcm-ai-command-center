@@ -22,6 +22,9 @@ JOBS = {
     # daily online backup of the runtime DB (14 generations kept)
     "backup": {"args": ["--actor", "scheduler", "backup", "now"],
                "StartCalendarInterval": {"Hour": 3, "Minute": 30}},
+    # nightly import of past AI conversations into shared memory (docs/07)
+    "ingest": {"args": ["--actor", "scheduler", "ingest", "nightly"],
+               "StartCalendarInterval": {"Hour": 2, "Minute": 15}},
 }
 
 

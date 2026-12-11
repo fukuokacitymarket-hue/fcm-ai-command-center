@@ -122,12 +122,39 @@ class TestIngest(unittest.TestCase):
     def test_summarize_gates(self):
         ingest.catalog(self.conn, codex_home=self.codex, claude_home=self.claude)
         ingest.extract(self.conn, "claude", "sess-1", out_dir=self.out)
-        res = ingest.summarize(self.conn, "claude", "sess-1")
-        self.assertTrue(res["dry_run"])
-        with self.assertRaises(adapters.PolicyError):  # owner has not enabled live runs
-            ingest.summarize(self.conn, "claude", "sess-1", live=True)
+        real = ingest.load_config
+        ingest.load_config = lambda: dict(real(), summarize_live_allowed=False)
+        try:
+            res = ingest.summarize(self.conn, "claude", "sess-1")
+            self.assertTrue(res["dry_run"])
+            self.assertIn("--strict-mcp-config", res["argv"])
+            with self.assertRaises(adapters.PolicyError):  # live runs disabled in config
+                ingest.summarize(self.conn, "claude", "sess-1", live=True)
+        finally:
+            ingest.load_config = real
         with self.assertRaises(ValueError):            # no digest yet
             ingest.summarize(self.conn, "codex", "t-user")
+
+    def test_nightly_stops_without_subscription_login(self):
+        real_auth, real_cat = adapters.claude_auth, ingest.catalog
+        adapters.claude_auth = lambda: (False, "none")
+        ingest.catalog = lambda conn, actor="x": real_cat(conn, actor, codex_home=self.codex, claude_home=self.claude)
+        real_dir = ingest.INGEST_DIR
+        ingest.INGEST_DIR = self.out
+        try:
+            out = ingest.nightly(self.conn)
+        finally:
+            adapters.claude_auth, ingest.catalog, ingest.INGEST_DIR = real_auth, real_cat, real_dir
+        self.assertIn("not logged in", out.get("blocked", ""))
+        self.assertEqual(out["summarized"], 0)
+        self.assertGreaterEqual(out["extracted"], 2)
+
+    def test_child_env_drops_api_keys(self):
+        os.environ["ANTHROPIC_API_KEY"] = "dummy"
+        try:
+            self.assertNotIn("ANTHROPIC_API_KEY", adapters.child_env())
+        finally:
+            del os.environ["ANTHROPIC_API_KEY"]
 
     def test_scope_and_parsing(self):
         cfg = {"include_projects": ["fcm"], "exclude_projects": ["private"]}

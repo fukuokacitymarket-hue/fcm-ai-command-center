@@ -77,6 +77,9 @@ def _ref(s):
 def cmd_ingest(a, conn):
     if a.sub == "catalog":
         print(json.dumps(ingest.catalog(conn, actor=_actor(a)), ensure_ascii=False))
+    elif a.sub == "nightly":
+        print(time.strftime("%Y-%m-%d %H:%M:%S"),
+              json.dumps(ingest.nightly(conn, actor=a.actor or "scheduler", limit=a.top or None), ensure_ascii=False))
     elif a.sub == "stats":
         _print_rows(ingest.stats(conn), ["origin", "status", "n", "tokens"])
     elif a.sub == "list":
@@ -101,8 +104,17 @@ def cmd_ingest(a, conn):
         audit.log(conn, _actor(a), "ingest.extract", "%d digest(s) written, %d skipped" % (len(done), len(refs) - len(done)))
         print("extracted %d / %d (digests under %s)" % (len(done), len(refs), ingest.INGEST_DIR))
     elif a.sub == "summarize":
-        for x in a.refs:
-            print(x, json.dumps(ingest.summarize(conn, *_ref(x), live=a.live), ensure_ascii=False)[:300])
+        refs = [_ref(x) for x in a.refs]
+        if a.top:
+            refs += [(r[0], r[1]) for r in conn.execute(
+                "SELECT origin, ext_id FROM ingest_sources WHERE status='extracted' AND note=''"
+                " ORDER BY tokens DESC LIMIT ?", (a.top,))]
+        for o, e in refs:
+            try:
+                res = ingest.summarize(conn, o, e, live=a.live)
+            except (adapters.PolicyError, ValueError) as err:
+                res = {"skipped": str(err)}
+            print("%s:%s" % (o, e), json.dumps(res, ensure_ascii=False)[:200], flush=True)
 
 
 def cmd_usage(a, conn):
@@ -210,11 +222,11 @@ def main(argv=None):
     sp.add_parser("mcp", help="run the shared-memory MCP server on stdio")
 
     g = sp.add_parser("ingest", help="import past AI conversations (docs/07)")
-    g.add_argument("sub", choices=["catalog", "stats", "list", "extract", "summarize"])
+    g.add_argument("sub", choices=["catalog", "stats", "list", "extract", "summarize", "nightly"])
     g.add_argument("refs", nargs="*", help="codex:<id> / claude:<id>")
     g.add_argument("--origin", choices=["codex", "claude"]); g.add_argument("--status"); g.add_argument("--project")
     g.add_argument("--order", choices=["tokens", "updated"], default="tokens"); g.add_argument("--limit", type=int, default=20)
-    g.add_argument("--top", type=int, default=0, help="extract the N largest cataloged conversations")
+    g.add_argument("--top", type=int, default=0, help="extract / summarize the N largest pending conversations")
     g.add_argument("--live", action="store_true", help="summarize for real (needs owner-approved config)")
 
     a = p.parse_args(argv)

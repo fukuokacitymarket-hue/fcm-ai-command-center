@@ -307,6 +307,9 @@ PROMPT = """以下は過去のAIとの会話の抜粋です。今後も役立つ
 """
 
 KINDS = {"decision", "fact", "lesson", "preference", "reference"}
+# Summarizing is a pure text task: no tools, no MCP servers, no saved session, and run
+# outside the repo so project instructions are not loaded. (Not --bare: it changes auth.)
+SUMMARIZE_ARGS = ["--tools", "", "--strict-mcp-config", "--no-session-persistence"]
 
 
 def allowed(cfg, project):
@@ -351,10 +354,12 @@ def summarize(conn, origin, ext_id, live=False, actor="claude:ingest"):
         raise adapters.PolicyError("live summarize is disabled until the owner approves the scope "
                                    "(config/ingest.json summarize_live_allowed)")
     prompt = PROMPT + Path(row["digest_path"]).read_text(encoding="utf-8")
-    res = adapters.run(conn, "claude", prompt, model=cfg["model"], effort=cfg["effort"], live=live, actor=actor)
+    res = adapters.run(conn, "claude", prompt, model=cfg["model"], effort=cfg["effort"], live=live, actor=actor,
+                       cwd=tempfile.gettempdir(), timeout=600, extra_args=SUMMARIZE_ARGS)
     if not live:
         return {"dry_run": True, "prompt_chars": len(prompt), "argv": res["argv"]}
     if res["returncode"] != 0:
+        conn.execute("UPDATE ingest_sources SET note=? WHERE id=?", ("summarize failed: exit %d" % res["returncode"], row["id"]))
         return {"error": "claude exit %d" % res["returncode"]}
     entries = parse_entries(res.get("stdout", ""))
     source = "%s:%s" % (origin, ext_id)
@@ -362,6 +367,38 @@ def summarize(conn, origin, ext_id, live=False, actor="claude:ingest"):
                       confidence=e["confidence"], observed_at=_date(row["updated_at"])) for e in entries]
     conn.execute("UPDATE ingest_sources SET status='summarized', memory_ids=? WHERE id=?", (json.dumps(ids), row["id"]))
     return {"memory_ids": ids}
+
+
+def nightly(conn, actor="scheduler", limit=None):
+    """Unattended run: refresh catalog, extract new digests, summarize a bounded batch."""
+    cat = catalog(conn, actor=actor)
+    pending = [(r[0], r[1]) for r in conn.execute(
+        "SELECT origin, ext_id FROM ingest_sources WHERE status='cataloged' AND note=''")]
+    extracted = sum(1 for o, e in pending if extract(conn, o, e))
+    cfg = load_config()
+    out = {"catalog": cat, "extracted": extracted, "summarized": 0, "memories": 0, "errors": 0}
+    ok, method = adapters.claude_auth()
+    if not (cfg.get("summarize_live_allowed") and ok):
+        out["blocked"] = "summarize disabled" if not cfg.get("summarize_live_allowed") else \
+            "Claude CLI not logged in with a subscription (auth: %s); run: claude auth login" % method
+        audit.log(conn, actor, "ingest.nightly", "ingest blocked: %s" % out["blocked"], detail=out, mirror=False)
+        return out
+    rows = conn.execute("SELECT origin, ext_id FROM ingest_sources WHERE status='extracted' AND note=''"
+                        " ORDER BY tokens DESC LIMIT ?", (limit or cfg.get("nightly_limit", 40),)).fetchall()
+    streak = 0
+    for o, e in rows:
+        res = summarize(conn, o, e, live=True, actor="claude:ingest")
+        if "error" in res:
+            out["errors"] += 1; streak += 1
+            if streak >= 3:  # stop early instead of burning quota on a broken setup
+                break
+            continue
+        streak = 0
+        out["summarized"] += 1
+        out["memories"] += len(res.get("memory_ids", []))
+    audit.log(conn, actor, "ingest.nightly", "ingest: %d summarized, %d memories, %d errors"
+              % (out["summarized"], out["memories"], out["errors"]), detail=out)
+    return out
 
 
 def stats(conn):

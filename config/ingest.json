@@ -1,9 +1,10 @@
 {
-  "_doc": "Conversation import (docs/07-knowledge-import.md). Stage 3 sends digests to Anthropic: owner decides the scope before enabling live runs.",
-  "summarize_live_allowed": false,
+  "_doc": "Conversation import (docs/07-knowledge-import.md). Stage 3 sends digests to Anthropic. Owner approved all projects on 2026-12-11 (#15).",
+  "summarize_live_allowed": true,
   "model": "haiku",
   "effort": "low",
   "max_digest_chars": 12000,
   "include_projects": [],
-  "exclude_projects": []
+  "exclude_projects": [],
+  "nightly_limit": 40
 }

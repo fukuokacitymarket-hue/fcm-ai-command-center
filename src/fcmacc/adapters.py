@@ -35,6 +35,27 @@ class PolicyError(Exception):
     pass
 
 
+# Never let a child CLI fall back to pay-as-you-go API billing or to a host's proxy:
+# subscription login only (ADR-0003).
+_STRIP_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY")
+
+
+def child_env():
+    return {k: v for k, v in os.environ.items() if k not in _STRIP_ENV}
+
+
+def claude_auth():
+    """Login state of the standalone Claude CLI: (logged_in_with_subscription, auth_method)."""
+    try:
+        p = subprocess.run([resolve_claude_cli(), "auth", "status", "--json"], capture_output=True, text=True,
+                           timeout=60, env=child_env())
+        st = json.loads(p.stdout or "{}")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False, "unknown"
+    method = str(st.get("authMethod") or "none")
+    return bool(st.get("loggedIn")) and "api" not in method.lower(), method
+
+
 def _check(argv, policy):
     joined = " ".join(argv)
     for bad in policy["forbidden_cli_flags"]:
@@ -56,8 +77,9 @@ def build_codex(prompt, model=None, effort=None, cwd=None, sandbox="workspace-wr
     return argv
 
 
-def build_claude(prompt, model=None, effort=None, allowed_tools=None, permission_mode="default"):
+def build_claude(prompt, model=None, effort=None, allowed_tools=None, permission_mode="default", extra_args=None):
     argv = [resolve_claude_cli(), "-p", "--output-format", "json", "--permission-mode", permission_mode]
+    argv += list(extra_args or [])
     if model:
         argv += ["--model", model]
     if effort:
@@ -69,12 +91,13 @@ def build_claude(prompt, model=None, effort=None, allowed_tools=None, permission
 
 
 def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, live=False,
-        timeout=3600, actor="orchestrator"):
+        timeout=3600, actor="orchestrator", extra_args=None):
     policy = load_policy()
     if agent == "codex":
         argv = build_codex(prompt, model, effort, cwd, sandbox=policy["codex"]["default_sandbox"])
     elif agent == "claude":
-        argv = build_claude(prompt, model, effort, permission_mode=policy["claude"]["default_permission_mode"])
+        argv = build_claude(prompt, model, effort, permission_mode=policy["claude"]["default_permission_mode"],
+                            extra_args=extra_args)
     else:
         raise ValueError("unknown agent %s (supported: codex, claude)" % agent)
     _check(argv, policy)
@@ -87,7 +110,8 @@ def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, li
     if not live:
         return {"dry_run": True, "argv": shown}
     t0 = time.time()
-    p = subprocess.run(argv, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(argv, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout,
+                       env=child_env())
     res = {"returncode": p.returncode, "seconds": round(time.time() - t0, 1),
            "stdout": redact(p.stdout), "stdout_tail": redact(p.stdout[-4000:]), "stderr_tail": redact(p.stderr[-2000:])}
     audit.log(conn, actor, "adapter.result", "%s exit=%d in %.0fs" % (agent, p.returncode, res["seconds"]),
