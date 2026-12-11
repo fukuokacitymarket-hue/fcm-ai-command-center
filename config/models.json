@@ -130,8 +130,8 @@
       "enabled": true
     },
     "gemini": {
-      "enabled": true,
-      "note": "Owner approved connecting Gemini on 2026-12-11. Used only once installed (bin/install-gemini) and signed in with Google; until then the worker excludes it. Free tier may use prompts for product improvement."
+      "enabled": false,
+      "note": "2026-12-11: signed in with Google, but Google no longer serves Gemini CLI on the free individual tier ('migrate to Antigravity'). Remaining paths are a pay-as-you-go API key or another product: not used (no extra spend). Adapter kept."
     },
     "local": {
       "enabled": false,
