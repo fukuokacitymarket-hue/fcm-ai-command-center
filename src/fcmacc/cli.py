@@ -204,8 +204,22 @@ def cmd_run(a, conn):
 
 def cmd_backup(a, conn):
     if a.sub == "now":
-        print("backup:", db.backup(conn))
-        audit.log(conn, _actor(a), "system.backup", "database backup created")
+        dest = db.backup(conn)
+        ok, d = db.drill(dest, conn)
+        print("backup:", dest, "| restore drill:", "OK" if ok else "FAILED", json.dumps(d["counts"]))
+        audit.log(conn, _actor(a), "system.backup", "database backup created, restore drill %s" % ("ok" if ok else "FAILED"),
+                  detail=d)
+        if not ok:
+            watch.notify_macos("FCM AI Command Center", "バックアップの復元訓練に失敗しました: %s" % dest.name)
+            sys.exit(1)
+    elif a.sub == "drill":
+        files = sorted(paths.BACKUP_DIR.glob("fcmacc-*.db"))
+        src = a.file or (files[-1] if files else None)
+        if not src:
+            sys.exit("no backup found")
+        ok, d = db.drill(src, conn)
+        print(json.dumps({"ok": ok, **d}, ensure_ascii=False, indent=1))
+        sys.exit(0 if ok else 1)
     elif a.sub == "restore":
         db.restore(a.file)
         print("restored from", a.file)
@@ -258,7 +272,7 @@ def main(argv=None):
     x.add_argument("--model"); x.add_argument("--effort"); x.add_argument("--cwd"); x.add_argument("--task", type=int)
     x.add_argument("--live", action="store_true", help="actually execute (default: dry-run)")
 
-    b = sp.add_parser("backup"); b.add_argument("sub", choices=["now", "restore"]); b.add_argument("--file")
+    b = sp.add_parser("backup"); b.add_argument("sub", choices=["now", "restore", "drill"]); b.add_argument("--file")
     sp.add_parser("recover")
 
     x = sp.add_parser("schedule"); x.add_argument("sub", choices=["install", "uninstall", "status", "show"])

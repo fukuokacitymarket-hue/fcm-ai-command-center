@@ -4,9 +4,9 @@
 - 段階：**フェーズ1 ほぼ完了／フェーズ2 着手**（無人ワーカーと回路遮断を実装・登録）
 
 ## 状況
-- 環境監査・消費分析・技術比較・初期設計・共通基盤 v0.1 が完了。テストは49件合格（スキップ1件）。
+- 環境監査・消費分析・技術比較・初期設計・共通基盤 v0.1 が完了。テストは50件合格（スキップ1件）。
 - **オーナーの包括委任（12/11）**：委任範囲の作業は確認せず進め、事後に報告する。課金・認証情報・第三者への送信・本番と既存FCMサイトの変更だけは止まる（`records/decision-log.md`）。
-- 定期実行が稼働中（launchd）：1時間ごとに枠を監視し、新しい警告だけをmacOS通知する。毎日3:30にDBをバックアップする。状態確認は `bin/fcmacc schedule status`、停止は `bin/fcmacc schedule uninstall`（`docs/06-operations.md`）。
+- 定期実行が稼働中（launchd）：1時間ごとに枠を監視し、新しい警告だけをmacOS通知する。毎日3:30にDBをバックアップし、直後に自動で復元訓練をする。状態確認は `bin/fcmacc schedule status`、停止は `bin/fcmacc schedule uninstall`（`docs/06-operations.md`）。
 - 共有メモリMCPサーバー：`bin/fcmacc mcp`。Claude Codeは `.mcp.json` で登録済み。Codexにも登録済み（2026-12-11、オーナー承認。`codex mcp list` で enabled を確認。セッションからの実利用は未確認）。
 - Codexの有料クレジット：オーナーが自動リロードをオフにした（12/11、オーナーの報告）。残高は約8.70のまま残る。監視は残高の減少（消費）と増加（課金）で通知する。週次枠は100%なので、**12/13 01:47 JST のリセットまでCodexは使わない**（使うとクレジットを消費する）。
 - 過去のAI会話の取り込み：目録・抽出・要約・夜間ジョブまで実装（`bin/fcmacc ingest`、`docs/07-knowledge-import.md`）。抽出済み420件（zstd展開に `zstandard` を導入）。全件の送信はオーナー承認済み。launchd `local.fcmacc.ingest` が毎日2:15に40件ずつ要約する。単体のClaude CLIはオーナーがサブスクでログイン済み（#16 解決）。12/11夜に先行して103件を要約し、共有メモリは535件（判断130・事実143・教訓113・方針90・参照先59）。重複整理（`memory dedup`）とMarkdown書き出し（`records/knowledge/`、`memory export`）も夜間ジョブに組み込んだ。残り約320件は毎晩40件ずつ。古くなった項目の整理（`memory curate`、小さいモデルが判定）も夜間に50組ずつ行う。12/11に232組を判定し、置き換え・重複の計12件を畳んだ（有効524件）。
@@ -18,7 +18,7 @@
 1. （人）`bin/fcmacc task add` でタスクを積めば夜に処理される。朝の報告で結果を見て、合格ブランチをmainに取り込むか決める
 2. （Codex、12/13のリセット後）`handoff/codex-independent-audit.md` に沿って独立監査を行う
 3. （Codex）作業開始時にMCPの `handoff_current` が使えることを確かめる。レビュー対象に `watch.py`・`schedule.py`・`mcp_server.py`・`ingest.py` を加える
-4. （Claude）最初の数晩のワーカー・取り込み・朝の報告の結果を確認して直す。次にフェーズ2の残り（復元訓練の自動化）とフェーズ3（FCM実務：LINEレシート等）の準備
+4. （Claude）最初の数晩のワーカー・取り込み・朝の報告の結果を確認して直す。次にフェーズ3（FCM実務：LINEレシート等）の準備。フェーズ2の実装項目は、無料で使える範囲では揃った（Gemini・ローカルLLMはオーナー判断待ち）
 
 ## レビュー状況
 - 全成果物：Codexによる独立レビューは未実施（`handoff/codex-independent-audit.md` の項目6に無人実行・取り込みの監査を追加済み）

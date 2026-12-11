@@ -1,5 +1,6 @@
 """SQLite runtime store: schema, migrations, connection and online backup."""
 
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -173,7 +174,11 @@ def backup(conn, dest_dir=None, keep=14):
     out = sqlite3.connect(str(dest))
     with out:
         conn.backup(out)
+    out.execute("PRAGMA journal_mode=DELETE")  # a backup is one self-contained file, no -wal/-shm
     out.close()
+    os.chmod(dest, 0o600)  # holds memory and conversation summaries
+    for side in dest_dir.glob("fcmacc-*.db-*"):
+        side.unlink()
     backups = sorted(dest_dir.glob("fcmacc-*.db"))
     for old in backups[:-keep]:
         old.unlink()
@@ -188,6 +193,34 @@ def restore(src, db_path=None):
         src_conn.backup(dst)
     src_conn.close()
     return dst
+
+
+def drill(src, live_conn=None):
+    """Restore drill: restore a backup into a throwaway DB and prove it is usable.
+
+    Checks integrity, the audit hash chain and core table counts. Never touches
+    the live DB. Returns (ok, details).
+    """
+    import tempfile
+    from . import audit
+    tmp = Path(tempfile.mkdtemp(prefix="fcmacc-drill-")) / "restored.db"
+    restore(src, tmp)
+    c = connect(tmp)
+    try:
+        details = {"backup": str(src), "integrity": integrity_check(c)}
+        details["audit_ok"], details["audit"] = audit.verify(c)
+        details["counts"] = {t: c.execute("SELECT count(*) FROM %s" % t).fetchone()[0]
+                             for t in ("tasks", "events", "memory", "ingest_sources")}
+        if live_conn is not None:  # a backup may lag the live DB, never lead it
+            live = live_conn.execute("SELECT count(*) FROM events").fetchone()[0]
+            details["events_not_ahead"] = details["counts"]["events"] <= live
+        ok = details["integrity"] == "ok" and details["audit_ok"] and details.get("events_not_ahead", True)
+        return ok, details
+    finally:
+        c.close()
+        for f in tmp.parent.glob("*"):
+            f.unlink()
+        tmp.parent.rmdir()
 
 
 def integrity_check(conn):

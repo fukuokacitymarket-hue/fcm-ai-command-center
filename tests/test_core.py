@@ -181,6 +181,22 @@ class TestBackup(unittest.TestCase):
         r = db.restore(f, target)
         self.assertEqual(r.execute("SELECT title FROM tasks").fetchone()[0], "keep me")
 
+    def test_restore_drill(self):
+        c = fresh()
+        tasks.add(c, "keep me")
+        f = db.backup(c, dest_dir=os.path.join(TMP, "bk2"))
+        ok, d = db.drill(f, c)
+        self.assertTrue(ok, d)
+        self.assertEqual(d["counts"]["tasks"], 1)
+        import sqlite3
+        raw = sqlite3.connect(f)
+        raw.execute("DROP TRIGGER IF EXISTS events_no_update")
+        raw.execute("UPDATE events SET summary='tampered' WHERE id=1")
+        raw.commit(); raw.close()
+        ok, d = db.drill(f, c)
+        self.assertFalse(ok)
+        self.assertFalse(d["audit_ok"])
+
 
 class TestRouterAndPolicy(unittest.TestCase):
     def test_route_and_quota(self):
