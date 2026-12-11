@@ -7,7 +7,7 @@
 - 環境監査・消費分析・技術比較・初期設計・共通基盤 v0.1（テスト14件合格）が完了。
 - **緊急（人間の操作待ち）**：Codexの週次枠は100%で、**有料クレジットが自動で消費されている**（12/11 18:06 時点の残高 8.70、12/7以降に補充3回）。ChatGPT「設定 > 使用量」で自動リロードの停止と購入履歴の確認が必要。週次リセットは 2026-12-13 01:47 JST。
 - Drive「AI共通開発室」への登録：**未同期**（ユーザー確認待ち）。
-- GitHub：非公開リポジトリ `fukuokacitymarket-hue/fcm-ai-command-center` に反映済み（2026-12-11、ClaudeのGitHubコネクタ経由）。このMacから直接 `git push` すると403になる（キーチェーンの認証の出所が不明。未解決 #12）。権限の変更（オーナーの指示で実施）：GitHubアプリ「Claude」の対象に本リポジトリを追加、「Claude Github MCP Connector」を本リポジトリ1件だけを対象にインストール。「ChatGPT Codex Connector」は元から全リポジトリで読み書き可能なので、Codexはこのリポジトリを使える。
+- GitHub：非公開リポジトリ `fukuokacitymarket-hue/fcm-ai-command-center` に反映済み（2026-12-11、ClaudeのGitHubコネクタ経由）。このMacから直接 `git push` すると403になる（キーチェーンの認証の出所が不明。未解決 #12）。それまではClaudeのGitHubコネクタでpushする。元のローカル履歴はブランチ `archive/pre-connector-push`。GitHub上の `bin/fcmacc` は実行権限なし（`sh bin/fcmacc` で実行）。権限の変更（オーナーの指示で実施）：GitHubアプリ「Claude」の対象に本リポジトリを追加、「Claude Github MCP Connector」を本リポジトリ1件だけを対象にインストール。「ChatGPT Codex Connector」は元から全リポジトリで読み書き可能なので、Codexはこのリポジトリを使える。
 
 ## 次の一手
 1. （人間）クレジットの自動リロードを停止・確認する → 結果を `records/open-issues.md` #1 に記録
