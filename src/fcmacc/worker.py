@@ -106,6 +106,7 @@ def exec_prompt(t, branch):
 - AGENTS.md と docs/05-permission-policy.md に従う。push・マージ・外部送信・課金・秘密情報の扱い・権限の拡大はしない
 - それらが必要なら作業を止め、最後の行に `NEEDS_APPROVAL: <理由>` と書く
 - コードを変えたら `python3 -m unittest discover -s tests` を実行する。変更はこのブランチにコミットしてよい
+- records/ や handoff/ の更新・監査ログの記録は不要（ワーカーが監査ログと朝の報告に残す）
 - 最後に日本語の引き継ぎメモを書く：やったこと／検証結果／未解決
 """ % (t["id"], t["task_class"], t["risk"], t["title"], t["body"] or "", notes, branch)
 

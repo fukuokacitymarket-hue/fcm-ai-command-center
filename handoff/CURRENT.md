@@ -1,26 +1,27 @@
-# 現在地（2026-12-11 21:00 JST 時点）
+# 現在地（2026-12-11 21:20 JST 時点）
 
 - 作成：Claude Code（初期開発責任者）
-- 段階：**フェーズ1 進行中**（統制と共同開発の開始、〜12/25）
+- 段階：**フェーズ1 ほぼ完了／フェーズ2 着手**（無人ワーカーと回路遮断を実装・登録）
 
 ## 状況
-- 環境監査・消費分析・技術比較・初期設計・共通基盤 v0.1 が完了。テストは36件合格。
+- 環境監査・消費分析・技術比較・初期設計・共通基盤 v0.1 が完了。テストは45件合格（スキップ1件）。
 - **オーナーの包括委任（12/11）**：委任範囲の作業は確認せず進め、事後に報告する。課金・認証情報・第三者への送信・本番と既存FCMサイトの変更だけは止まる（`records/decision-log.md`）。
 - 定期実行が稼働中（launchd）：1時間ごとに枠を監視し、新しい警告だけをmacOS通知する。毎日3:30にDBをバックアップする。状態確認は `bin/fcmacc schedule status`、停止は `bin/fcmacc schedule uninstall`（`docs/06-operations.md`）。
 - 共有メモリMCPサーバー：`bin/fcmacc mcp`。Claude Codeは `.mcp.json` で登録済み。Codexにも登録済み（2026-12-11、オーナー承認。`codex mcp list` で enabled を確認。セッションからの実利用は未確認）。
 - Codexの有料クレジット：オーナーが自動リロードをオフにした（12/11、オーナーの報告）。残高は約8.70のまま残る。監視は残高の減少（消費）と増加（課金）で通知する。週次枠は100%なので、**12/13 01:47 JST のリセットまでCodexは使わない**（使うとクレジットを消費する）。
 - 過去のAI会話の取り込み：目録・抽出・要約・夜間ジョブまで実装（`bin/fcmacc ingest`、`docs/07-knowledge-import.md`）。抽出済み420件（zstd展開に `zstandard` を導入）。全件の送信はオーナー承認済み。launchd `local.fcmacc.ingest` が毎日2:15に40件ずつ要約する。単体のClaude CLIはオーナーがサブスクでログイン済み（#16 解決）。12/11夜に先行して103件を要約し、共有メモリは535件（判断130・事実143・教訓113・方針90・参照先59）。重複整理（`memory dedup`）とMarkdown書き出し（`records/knowledge/`、`memory export`）も夜間ジョブに組み込んだ。残り約320件は毎晩40件ずつ。
+- **無人ワーカー（フェーズ2）**：`bin/fcmacc worker run`（`docs/08-autonomous-worker.md`）。毎日0:30・4:00に動き、7:30に朝の報告を通知する。タスクごとのworktreeで作業し、pushもマージもしない。回路遮断でCodexは12/13 01:47まで自動で止まっている。最初の実タスク #1（redact、ブランチ `task/1`）はClaudeが実装済みで、Codexのレビュー待ち（#17）。
 - Drive「AI共通開発室」への登録：**未同期**（ユーザー確認待ち）。
 - GitHub：非公開リポジトリ `fukuokacitymarket-hue/fcm-ai-command-center`。2026-12-11 夜からこのMacから直接 `git push` できる（#12 解決）。`bin/fcmacc` の実行権限もGitHubに反映済み。それまでの反映はClaudeのGitHubコネクタ経由で、元のローカル履歴はブランチ `archive/pre-connector-push`。GitHubアプリの権限：「Claude」の対象に本リポジトリを追加、「Claude Github MCP Connector」は本リポジトリ1件だけ。「ChatGPT Codex Connector」は元から全リポジトリで読み書き可能なので、Codexもこのリポジトリを使える。
 
 ## 次の一手
-1. （Claude）夜間ジョブが書き出した `records/knowledge/` の変更を自動でコミットする仕組み（今は手動）。古くなった項目の扱い（新しい判断で上書きされた事実）
+1. （人）`bin/fcmacc task add` でタスクを積めば夜に処理される。朝の報告で結果を見て、合格ブランチをmainに取り込むか決める
 2. （Codex、12/13のリセット後）`handoff/codex-independent-audit.md` に沿って独立監査を行う
 3. （Codex）作業開始時にMCPの `handoff_current` が使えることを確かめる。レビュー対象に `watch.py`・`schedule.py`・`mcp_server.py`・`ingest.py` を加える
-4. （Claude）フェーズ2（ワーカーループ・枠による回路遮断）の実装。単体CLIのログインが済んだので無人実行の前提は揃った
+4. （Claude）フェーズ2の残り：最初の数晩のワーカー・報告の動作確認、古くなった共有メモリの扱い、Gemini・ローカルLLMのアダプター（無料で使える範囲）
 
 ## レビュー状況
-- 全成果物：Codexによる独立レビューは未実施
+- 全成果物：Codexによる独立レビューは未実施（`worker.py`・`breaker.py`・`report.py` も対象に加える）
 
 ## 触ってはいけないもの
 - `~/fcm-claude-repo`、`~/Documents/ChatGPT/新FCMサイト`、`~/.codex/.chatgpt-projects/*`（既存のFCM環境）
@@ -31,6 +32,8 @@
 bin/fcmacc usage collect          # 枠・クレジット確認（critical なら exit 2）
 bin/fcmacc task list              # タスク一覧
 bin/fcmacc route implementation   # 振り分け先の確認
+bin/fcmacc worker status          # 回路遮断の状態
+bin/fcmacc report                 # 朝の報告
 bin/fcmacc audit verify           # 監査ログの改ざんチェック
 python3 -m unittest discover -s tests
 ```
