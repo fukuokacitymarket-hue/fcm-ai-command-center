@@ -394,9 +394,26 @@ def prompt_hook(conn, event, now=None):
     if not get_session(conn, sid):
         return None
     touch(conn, sid, now)
+    st = get_session(conn, sid)["state"]
+    if st.get("same"):                                # the owner spoke: a same answer after this is not idling
+        st["same"] = 0
+        _save_state(conn, sid, st)
     if STOP_PROMPT_RE.match(event.get("prompt") or ""):
         request_stop(conn, sid, actor="human:owner")
     return None
+
+
+def session_end_hook(conn, event):
+    """SessionEnd: give back the claimed tasks this session owns (branch and progress stay)."""
+    if os.environ.get("FCMACC_NO_AUTOPILOT"):
+        return 0
+    sid = event.get("session_id") or ""
+    if not sid or not get_session(conn, sid):
+        return 0
+    rows = conn.execute("SELECT id FROM tasks WHERE status='claimed' AND owner_session_id=?", (sid,)).fetchall()
+    for r in rows:
+        tasks.release(conn, r["id"], "autopilot:" + sid[:8], "会話の終了（作業用ブランチと進み具合は残す）")
+    return len(rows)
 
 
 def heartbeat_hook(conn, event, now=None, min_interval=60):

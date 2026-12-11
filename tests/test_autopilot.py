@@ -208,6 +208,28 @@ class TestScenarios(AutopilotCase):
         self.assertEqual(autopilot.request_stop(self.conn, everyone=True), 1)
         self.assertIsNone(self.hook(OTHER))
 
+    def test_session_end_releases_owned_tasks(self):
+        a = tasks.add(self.conn, "作業A", "")
+        autopilot.set_goal(self.conn, "A", [a], MAIN)
+        self.start(a)
+        tasks.set_progress(self.conn, a, "途中まで")
+        self.assertEqual(autopilot.session_end_hook(self.conn, {"session_id": OTHER}), 0)
+        self.assertEqual(tasks.get(self.conn, a)["status"], "claimed")
+        self.assertEqual(autopilot.session_end_hook(self.conn, {"session_id": MAIN}), 1)
+        t = tasks.get(self.conn, a)
+        self.assertEqual((t["status"], t["owner_session_id"]), ("queued", None))
+        self.assertTrue(t["progress"])                                   # progress kept
+
+    def test_prompt_resets_same_counter(self):
+        a = tasks.add(self.conn, "作業A", "")
+        autopilot.set_goal(self.conn, "A", [a], MAIN)
+        self.start(a)
+        self.progress(a)
+        self.hook(msg="#%d には手を付けません。別の会話が作業中です。" % a)
+        self.hook(msg="#%d には手を付けません。別の会話が作業中です。" % a)
+        autopilot.prompt_hook(self.conn, {"session_id": MAIN, "prompt": "状況は？"})
+        self.assertEqual(autopilot.get_session(self.conn, MAIN)["state"].get("same"), 0)
+
     def test_s10_all_tasks_complete(self):
         a = tasks.add(self.conn, "作業A", "")
         b = tasks.add(self.conn, "作業B", "")
