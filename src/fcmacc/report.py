@@ -8,7 +8,7 @@ macOS notification.
 import json
 import time
 
-from . import audit, breaker, paths, watch
+from . import audit, breaker, disk, paths, watch
 
 
 def _count(conn, sql, args=()):
@@ -52,6 +52,11 @@ def daily(conn, now=None, hours=24):
                         "ORDER BY ts DESC LIMIT 1").fetchone()
     if snap:
         lines.append("- Codex 週の使用率 %.0f%%" % (snap["used_percent"] or 0))
+    try:
+        lines.append("- ディスクの空き %.0fGB" % (disk.free_bytes() / disk.GB))
+        lines += ["- ⚠ " + m for _l, m in disk.alerts(disk.load_config())]
+    except (OSError, ValueError, KeyError):
+        pass
 
     ing = conn.execute("SELECT detail FROM events WHERE kind='ingest.nightly' AND ts >= ? ORDER BY id DESC LIMIT 1",
                        (since,)).fetchone()

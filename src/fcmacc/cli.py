@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, breaker, curate, db, ingest, mail, mcp_server, memory, paths, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
+from . import (adapters, audit, breaker, curate, db, ingest, mail, mcp_server, memory, paths, disk, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
                usage, watch, worker)
 
 
@@ -252,6 +252,30 @@ def cmd_site(a, conn):
                                  "FROM site_pages ORDER BY url").fetchall(), ["url", "title", "chars", "fetched"])
 
 
+def cmd_disk(a, conn):
+    if a.sub == "status":
+        cfg = disk.load_config()
+        print("free %.1fGB" % (disk.free_bytes() / disk.GB), disk.alerts(cfg) or "")
+    elif a.sub == "plan":
+        mpath, _j, data = disk.plan(conn, actor=a.actor or "claude:disk")
+        print(mpath.read_text(encoding="utf-8"))
+    elif a.sub == "request":
+        print("approval #%d requested (decide: bin/fcmacc --actor human:<name> approval approve <id>)"
+              % disk.request(conn, actor=a.actor or "claude:disk"))
+    elif a.sub == "apply":
+        print(json.dumps(disk.apply(conn, a.id, actor=a.actor or "claude:disk"), ensure_ascii=False))
+
+
+def cmd_approval(a, conn):
+    if a.sub == "list":
+        _print_rows(conn.execute("SELECT id, status, task_id, requested_by, decided_by, action, reason FROM approvals "
+                                 "ORDER BY id DESC LIMIT 30").fetchall(),
+                    ["id", "status", "task_id", "requested_by", "decided_by", "action", "reason"])
+    else:
+        tasks.decide_approval(conn, a.id, a.sub == "approve", a.actor or "")
+        print(a.sub, a.id)
+
+
 def cmd_agents(a, conn):
     print(json.dumps(adapters.available_agents(), ensure_ascii=False, indent=1))
 
@@ -369,6 +393,10 @@ def main(argv=None):
     x.add_argument("--max", type=int)
 
     sp.add_parser("agents", help="which AI CLIs are installed / enabled")
+    x = sp.add_parser("disk", help="disk watch and approval-gated backup clean-up (docs/13)")
+    x.add_argument("sub", choices=["status", "plan", "request", "apply"]); x.add_argument("id", nargs="?", type=int)
+    x = sp.add_parser("approval", help="list / approve / reject L2 approvals (approve needs --actor human:<name>)")
+    x.add_argument("sub", choices=["list", "approve", "reject"]); x.add_argument("id", nargs="?", type=int)
     x = sp.add_parser("site", help="official-site rule book: refresh / search / pages (docs/12)")
     x.add_argument("sub", choices=["refresh", "search", "pages"]); x.add_argument("words", nargs="*")
     x.add_argument("--limit", type=int, default=8)
@@ -403,7 +431,7 @@ def main(argv=None):
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
      "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
-     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site}[a.cmd](a, conn)
+     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "approval": cmd_approval}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":
