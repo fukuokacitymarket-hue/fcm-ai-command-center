@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, breaker, curate, db, ingest, mcp_server, memory, paths, receipts, report, router, schedule, statements, tasks,
+from . import (adapters, audit, breaker, curate, db, ingest, mail, mcp_server, memory, paths, receipts, report, router, schedule, statements, tasks,
                usage, watch, worker)
 
 
@@ -221,6 +221,26 @@ def cmd_statement(a, conn):
                     ["id", "account", "date", "amount", "status", "receipt_id", "description"])
 
 
+def cmd_mail(a, conn):
+    if a.sub == "triage":
+        cfg = mail.load_config()
+        if a.no_drafts:
+            cfg["create_drafts"] = False
+        if a.max:
+            cfg["max_threads"] = a.max
+        live = False if a.dry_run else None
+        print(time.strftime("%Y-%m-%d %H:%M:%S"),
+              json.dumps(mail.triage(conn, cfg, live=live, actor=a.actor or "claude:mail"), ensure_ascii=False))
+    elif a.sub == "list":
+        where = " WHERE status='open'" if a.open else ""
+        rows = conn.execute("SELECT id, date, priority, category, draft, sender, subject, summary FROM mail_items" + where +
+                            " ORDER BY CASE priority WHEN '高' THEN 0 WHEN '中' THEN 1 ELSE 2 END, id DESC LIMIT 100").fetchall()
+        _print_rows(rows, ["id", "date", "priority", "category", "draft", "sender", "subject", "summary"])
+    elif a.sub == "done":
+        conn.execute("UPDATE mail_items SET status='done' WHERE id=?", (a.id,))
+        print("done", a.id)
+
+
 def cmd_agents(a, conn):
     print(json.dumps(adapters.available_agents(), ensure_ascii=False, indent=1))
 
@@ -328,6 +348,10 @@ def main(argv=None):
     x.add_argument("--max", type=int)
 
     sp.add_parser("agents", help="which AI CLIs are installed / enabled")
+    x = sp.add_parser("mail", help="mail triage and reply drafts, never sends (docs/10)")
+    x.add_argument("sub", choices=["triage", "list", "done"]); x.add_argument("id", nargs="?", type=int)
+    x.add_argument("--dry-run", action="store_true"); x.add_argument("--no-drafts", action="store_true")
+    x.add_argument("--max", type=int); x.add_argument("--open", action="store_true")
     x = sp.add_parser("statement", help="bank / card CSV import and receipt matching (docs/09)")
     x.add_argument("sub", choices=["import", "match", "list"]); x.add_argument("file", nargs="?")
     x.add_argument("--account"); x.add_argument("--missing", action="store_true", help="outgoing rows without a receipt")
@@ -353,7 +377,7 @@ def main(argv=None):
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
      "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
-     "receipt": cmd_receipt, "statement": cmd_statement}[a.cmd](a, conn)
+     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":

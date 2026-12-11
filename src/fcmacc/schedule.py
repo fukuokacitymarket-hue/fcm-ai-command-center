@@ -30,6 +30,9 @@ JOBS = {
                "StartCalendarInterval": [{"Hour": 0, "Minute": 30}, {"Hour": 4, "Minute": 0}]},
     # receipt inbox: OCR + suggestion every 30 minutes (does nothing when the inbox is empty)
     "receipts": {"args": ["--actor", "claude:receipts", "receipt", "scan"], "StartInterval": 1800},
+    # mail triage + reply drafts (never sends) before the morning report and in the evening
+    "mail": {"args": ["--actor", "claude:mail", "mail", "triage"],
+             "StartCalendarInterval": [{"Hour": 7, "Minute": 0}, {"Hour": 17, "Minute": 30}]},
     # morning report to the owner (macOS notification + data/reports/<date>.md)
     "report": {"args": ["--actor", "scheduler", "report", "--notify"],
                "StartCalendarInterval": {"Hour": 7, "Minute": 30}},

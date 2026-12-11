@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import paths
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -170,6 +170,22 @@ CREATE TABLE IF NOT EXISTS statements (
     imported_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_statements_status ON statements(status, date);
+
+-- Mail triage results (summaries only, never full bodies). Drafts live in Gmail, unsent.
+CREATE TABLE IF NOT EXISTS mail_items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id   TEXT NOT NULL UNIQUE,
+    date        TEXT NOT NULL DEFAULT '',
+    sender      TEXT NOT NULL DEFAULT '',
+    subject     TEXT NOT NULL DEFAULT '',
+    category    TEXT NOT NULL DEFAULT '',
+    priority    TEXT NOT NULL DEFAULT '',
+    summary     TEXT NOT NULL DEFAULT '',
+    draft       INTEGER NOT NULL DEFAULT 0,
+    status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done')),
+    processed_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mail_status ON mail_items(status, priority);
 
 -- Approval requests for L2 actions. Only a human may decide them.
 CREATE TABLE IF NOT EXISTS approvals (

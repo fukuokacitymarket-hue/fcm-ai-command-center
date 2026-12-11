@@ -70,6 +70,13 @@ def daily(conn, now=None, hours=24):
     lines += ["", "## レシート・明細", "レシートの確認待ち %d件（`bin/fcmacc receipt list --status suggested`）" % pend,
               "レシートが見つからない出金 %d件（`bin/fcmacc statement list --missing`）" % miss]
 
+    mails = conn.execute("SELECT priority, category, draft, sender, subject, summary FROM mail_items WHERE status='open' "
+                         "AND category IN ('要返信','要対応','請求・支払') ORDER BY CASE priority WHEN '高' THEN 0 "
+                         "WHEN '中' THEN 1 ELSE 2 END, id DESC LIMIT 10").fetchall()
+    lines += ["", "## メール（対応が要るもの）"]
+    lines += ["- [%s/%s]%s %s「%s」— %s" % (m["priority"], m["category"], "（下書きあり）" if m["draft"] else "",
+                                           m["sender"], m["subject"], m["summary"]) for m in mails] or ["なし"]
+
     ok, msg = audit.verify(conn)
     lines += ["", "## 監査ログ", ("正常" if ok else "**異常**") + "（%s）" % msg, ""]
     text = "\n".join(lines)
