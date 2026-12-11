@@ -39,7 +39,7 @@ bin/fcmacc schedule uninstall   # 停止して登録を削除（元に戻す）
 
 ### 各AIへの登録
 - **Claude Code**：リポジトリ直下の `.mcp.json` に登録済み。このフォルダで最初に起動したとき、利用を許可するかを聞かれる
-- **Codex**：`~/.codex/config.toml` への追記が必要。既存環境の設定変更にあたるので**オーナーの承認が必要（L2）**。追記する内容：
+- **Codex**：登録済み（2026-12-11、オーナー承認のうえ `codex mcp add` で追記）。外すときは `codex mcp remove fcmacc`。追記された内容：
   ```toml
   [mcp_servers.fcmacc]
   command = "/bin/sh"

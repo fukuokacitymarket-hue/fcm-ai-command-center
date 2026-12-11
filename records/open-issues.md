@@ -14,4 +14,4 @@
 | 10 | `thread_history_1.sqlite` を含めた消費の再集計、フォークによる二重計上の確認 | 低 | Codex | L0 | 未対応 |
 | 11 | 非公開リポジトリへの反映（コネクタ経由でpush済み） | 中 | Claude | L1 | **解決** 2026-12-11 |
 | 12 | このMacのキーチェーンにあるgit認証（12/7保存）は本リポジトリに書き込めない（403）。出所（どのアプリのトークンか）を特定して直接pushできるようにするか、コネクタ経由の運用に固定するか。コネクタは実行権限を設定できないため、GitHub上の `bin/fcmacc` は実行権限なし（cloneした側は `sh bin/fcmacc` で実行する）。直接pushが可能になったら、ローカルの権限修正コミットをpushする | 低 | オーナー＋Claude | L2（認証） | 未対応 |
-| 13 | 共有メモリMCPサーバーをCodexに登録する（`~/.codex/config.toml` に `[mcp_servers.fcmacc]` を追記。内容は `docs/06-operations.md`） | 中 | オーナー承認→Claude | L2（既存設定の変更） | 未対応 |
+| 13 | 共有メモリMCPサーバーをCodexに登録する（`~/.codex/config.toml` に `[mcp_servers.fcmacc]` を追記） | 中 | オーナー承認→Claude | L2（既存設定の変更） | **解決** 2026-12-11（オーナー承認、`codex mcp add` で登録。Codexのセッションからの実利用は未確認） |
