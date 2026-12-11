@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import paths
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -40,6 +40,20 @@ CREATE TABLE IF NOT EXISTS tasks (
     updated_at    REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, priority DESC, id);
+
+-- Interactive AI sessions (docs/14-autopilot.md). A session with no row has no role:
+-- it is treated as a consultation and the autopilot never steers it.
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id     TEXT PRIMARY KEY,
+    role           TEXT NOT NULL CHECK (role IN ('orchestrator','worker','auditor','consult','research')),
+    goal_text      TEXT,
+    goal_tasks     TEXT NOT NULL DEFAULT '[]',
+    goal_set_at    REAL,
+    stop_requested INTEGER NOT NULL DEFAULT 0,
+    state          TEXT NOT NULL DEFAULT '{}',
+    created_at     REAL NOT NULL,
+    heartbeat_at   REAL NOT NULL
+);
 
 -- Append-only audit log with a hash chain (tamper evidence).
 CREATE TABLE IF NOT EXISTS events (
@@ -245,7 +259,20 @@ ADDED_COLUMNS = [
     ("tasks", "merged_at", "REAL"),
     ("tasks", "merge_note", "TEXT NOT NULL DEFAULT ''"),
     ("tasks", "avoid_agent", "TEXT"),
+    ("tasks", "owner_session_id", "TEXT"),
+    ("tasks", "claimed_at", "REAL"),
+    ("tasks", "heartbeat_at", "REAL"),
+    ("tasks", "progress", "TEXT NOT NULL DEFAULT ''"),
 ]
+
+# Task ownership under the names used in docs/14 (worker_id = claimed_by, lease_expires_at = lease_until,
+# retry_count = attempts, dependencies = depends_on).
+OWNERSHIP_VIEW = """
+CREATE VIEW IF NOT EXISTS task_ownership AS
+SELECT id AS task_id, owner_session_id, claimed_by AS worker_id, status, claimed_at, heartbeat_at,
+       lease_until AS lease_expires_at, progress, attempts AS retry_count, max_attempts, depends_on AS dependencies
+FROM tasks;
+"""
 
 
 def init(conn):
@@ -254,6 +281,7 @@ def init(conn):
         have = {r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)}
         if col not in have:
             conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, ddl))
+    conn.executescript(OWNERSHIP_VIEW)
     conn.execute(
         "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",

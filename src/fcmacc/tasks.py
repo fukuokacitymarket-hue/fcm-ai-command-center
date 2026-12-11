@@ -7,6 +7,12 @@ from . import audit
 from .redact import redact
 
 LEASE_SECONDS = 30 * 60
+SESSION_LEASE_SECONDS = 45 * 60    # renewed by the owning session's hooks (heartbeat); expiry = the session is gone
+UNBOUND_LEASE_SECONDS = 6 * 3600   # a claim with no session id cannot send heartbeats
+
+
+class TaskOwned(Exception):
+    """The task is owned by another live session or worker: do not touch it."""
 
 
 def add(conn, title, body="", task_class="general", priority=50, risk="L0",
@@ -53,9 +59,9 @@ def claim(conn, worker, task_classes=None, lease_seconds=LEASE_SECONDS, risks=No
             if not _deps_done(conn, r["depends_on"]):
                 continue
             conn.execute(
-                "UPDATE tasks SET status='claimed', claimed_by=?, lease_until=?, attempts=attempts+1, "
-                "updated_at=? WHERE id=? AND status='queued'",
-                (worker, now + lease_seconds, now, r["id"]),
+                "UPDATE tasks SET status='claimed', claimed_by=?, owner_session_id=NULL, lease_until=?, "
+                "claimed_at=?, heartbeat_at=?, attempts=attempts+1, updated_at=? WHERE id=? AND status='queued'",
+                (worker, now + lease_seconds, now, now, now, r["id"]),
             )
             conn.execute("COMMIT")
             audit.log(conn, worker, "task.claim", "task #%d claimed" % r["id"], task_id=r["id"])
@@ -67,15 +73,79 @@ def claim(conn, worker, task_classes=None, lease_seconds=LEASE_SECONDS, risks=No
         raise
 
 
+def claim_for_session(conn, task_id, worker_id, session_id=None, lease_seconds=None, now=None):
+    """Exclusively claim one task for an interactive session (docs/14).
+
+    Allowed when the task is queued, already owned by this session, or its lease has expired
+    (the previous owner stopped sending heartbeats: take over and keep its worktree). A legacy
+    claim with no session id belongs to whoever holds the same worker id until the lease ends.
+    Raises TaskOwned when another live owner holds it, ValueError when it cannot run.
+    Returns (row, previous_owner or None when nobody else held it).
+    """
+    now = time.time() if now is None else now
+    lease = lease_seconds or (SESSION_LEASE_SECONDS if session_id else UNBOUND_LEASE_SECONDS)
+    conn.execute("BEGIN IMMEDIATE")          # one writer at a time: the check and the update are atomic
+    try:
+        t = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not t:
+            raise ValueError("task #%s does not exist" % task_id)
+        if t["status"] not in ("queued", "claimed"):
+            raise ValueError("task #%d is not open (%s)" % (task_id, t["status"]))
+        if t["risk"] == "L2":
+            raise PermissionError("L2 tasks need a human (docs/05)")
+        if not _deps_done(conn, t["depends_on"]):
+            raise ValueError("task #%d waits for its dependencies %s" % (task_id, t["depends_on"]))
+        previous = None
+        if t["status"] == "claimed":
+            alive = (t["lease_until"] or 0) > now
+            mine = (session_id and t["owner_session_id"] == session_id) or (
+                not t["owner_session_id"] and not session_id and t["claimed_by"] == worker_id)
+            if alive and not mine:
+                raise TaskOwned("task #%d is owned by %s (lease until %s)" % (
+                    task_id, t["owner_session_id"] or t["claimed_by"],
+                    time.strftime("%H:%M", time.localtime(t["lease_until"]))))
+            if not mine:
+                previous = t["owner_session_id"] or t["claimed_by"]
+        fresh = t["status"] == "queued" or previous is not None
+        conn.execute(
+            "UPDATE tasks SET status='claimed', claimed_by=?, owner_session_id=?, lease_until=?, heartbeat_at=?, "
+            "claimed_at=CASE WHEN ? THEN ? ELSE claimed_at END, attempts=attempts+?, updated_at=? WHERE id=?",
+            (worker_id, session_id, now + lease, now, fresh, now, 1 if fresh else 0, now, task_id))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    if previous:
+        audit.log(conn, worker_id, "task.takeover", "task #%d taken over from %s (lease expired)" % (
+            task_id, previous), task_id=task_id, detail={"session": session_id, "progress": t["progress"]})
+    return get(conn, task_id), previous
+
+
+def heartbeat_session(conn, session_id, lease_seconds=SESSION_LEASE_SECONDS, now=None):
+    """The session is alive: renew the leases of the tasks it owns. Returns the renewed task ids."""
+    now = time.time() if now is None else now
+    ids = [r["id"] for r in conn.execute(
+        "SELECT id FROM tasks WHERE status='claimed' AND owner_session_id=?", (session_id,))]
+    if ids:
+        conn.execute("UPDATE tasks SET lease_until=?, heartbeat_at=? WHERE status='claimed' AND owner_session_id=?",
+                     (now + lease_seconds, now, session_id))
+    return ids
+
+
+def set_progress(conn, task_id, text, actor="system"):
+    conn.execute("UPDATE tasks SET progress=?, heartbeat_at=? WHERE id=?", (redact(text)[:1000], time.time(), task_id))
+    audit.log(conn, actor, "task.progress", "task #%d: %s" % (task_id, text[:200]), task_id=task_id)
+
+
 def release(conn, task_id, worker, reason=""):
     """Give a claimed task back without counting the attempt (quota, login, dry run)."""
-    conn.execute("UPDATE tasks SET status='queued', claimed_by=NULL, lease_until=NULL, "
+    conn.execute("UPDATE tasks SET status='queued', claimed_by=NULL, owner_session_id=NULL, lease_until=NULL, "
                  "attempts=max(attempts-1, 0), updated_at=? WHERE id=? AND status='claimed'", (time.time(), task_id))
     audit.log(conn, worker, "task.release", "task #%d released: %s" % (task_id, reason), task_id=task_id)
 
 
 def heartbeat(conn, task_id, worker, lease_seconds=LEASE_SECONDS):
-    conn.execute("UPDATE tasks SET lease_until=?, updated_at=? WHERE id=? AND claimed_by=?",
+    conn.execute("UPDATE tasks SET lease_until=?, heartbeat_at=? WHERE id=? AND claimed_by=?",
                  (time.time() + lease_seconds, time.time(), task_id, worker))
 
 
@@ -83,15 +153,17 @@ def requeue_expired(conn):
     """Auto-recovery: expired leases go back to the queue, or fail after max_attempts."""
     now = time.time()
     expired = conn.execute(
-        "SELECT id, attempts, max_attempts, claimed_by FROM tasks WHERE status='claimed' AND lease_until < ?",
+        "SELECT id, attempts, max_attempts, claimed_by, owner_session_id FROM tasks "
+        "WHERE status='claimed' AND lease_until < ?",
         (now,),
     ).fetchall()
     for r in expired:
         new = "failed" if r["attempts"] >= r["max_attempts"] else "queued"
-        conn.execute("UPDATE tasks SET status=?, claimed_by=NULL, lease_until=NULL, updated_at=? WHERE id=?",
-                     (new, now, r["id"]))
+        conn.execute("UPDATE tasks SET status=?, claimed_by=NULL, owner_session_id=NULL, lease_until=NULL, "
+                     "updated_at=? WHERE id=?", (new, now, r["id"]))
         audit.log(conn, "system", "task.lease_expired",
-                  "task #%d lease of %s expired -> %s" % (r["id"], r["claimed_by"], new), task_id=r["id"])
+                  "task #%d lease of %s expired -> %s (worktree kept for the next owner)" % (
+                      r["id"], r["owner_session_id"] or r["claimed_by"], new), task_id=r["id"])
     return len(expired)
 
 
@@ -100,7 +172,8 @@ def submit_for_review(conn, task_id, worker, result, handoff, reviewer):
     if reviewer == worker:
         raise ValueError("reviewer must differ from the worker (independent review)")
     conn.execute(
-        "UPDATE tasks SET status='review', result=?, handoff=?, reviewer=?, lease_until=NULL, updated_at=? WHERE id=?",
+        "UPDATE tasks SET status='review', result=?, handoff=?, reviewer=?, lease_until=NULL, owner_session_id=NULL, "
+        "updated_at=? WHERE id=?",
         (redact(result), redact(handoff), reviewer, time.time(), task_id),
     )
     audit.log(conn, worker, "task.review_requested", "task #%d -> review by %s" % (task_id, reviewer),
@@ -135,7 +208,8 @@ def review(conn, task_id, reviewer, accept, notes=""):
 
 def complete(conn, task_id, worker, result="", handoff=""):
     conn.execute(
-        "UPDATE tasks SET status='done', result=?, handoff=?, lease_until=NULL, updated_at=? WHERE id=?",
+        "UPDATE tasks SET status='done', result=?, handoff=?, lease_until=NULL, owner_session_id=NULL, updated_at=? "
+        "WHERE id=?",
         (redact(result), redact(handoff), time.time(), task_id),
     )
     audit.log(conn, worker, "task.done", "task #%d done" % task_id, task_id=task_id)
@@ -144,8 +218,8 @@ def complete(conn, task_id, worker, result="", handoff=""):
 def fail(conn, task_id, worker, error):
     t = get(conn, task_id)
     new = "failed" if t["attempts"] >= t["max_attempts"] else "queued"
-    conn.execute("UPDATE tasks SET status=?, result=?, claimed_by=NULL, lease_until=NULL, updated_at=? WHERE id=?",
-                 (new, redact(error), time.time(), task_id))
+    conn.execute("UPDATE tasks SET status=?, result=?, claimed_by=NULL, owner_session_id=NULL, lease_until=NULL, "
+                 "updated_at=? WHERE id=?", (new, redact(error), time.time(), task_id))
     audit.log(conn, worker, "task.fail", "task #%d failed -> %s" % (task_id, new), task_id=task_id,
               detail={"error": error[:2000]})
 

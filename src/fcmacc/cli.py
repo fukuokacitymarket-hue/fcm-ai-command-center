@@ -28,10 +28,12 @@ def cmd_init(a, conn):
 
 def cmd_task(a, conn):
     if a.sub == "add":
-        tid = tasks.add(conn, a.title, a.body or "", a.cls, a.priority, a.risk, actor=_actor(a))
+        deps = [int(x) for x in a.after.split(",")] if a.after else None
+        tid = tasks.add(conn, a.title, a.body or "", a.cls, a.priority, a.risk, depends_on=deps, actor=_actor(a))
         print("task", tid)
     elif a.sub == "list":
-        _print_rows(tasks.listing(conn, a.status), ["id", "status", "risk", "task_class", "priority", "claimed_by", "title"])
+        rows = [dict(r, owner=(r["owner_session_id"] or "-")[:8]) for r in tasks.listing(conn, a.status)]
+        _print_rows(rows, ["id", "status", "risk", "task_class", "priority", "claimed_by", "owner", "title"])
     elif a.sub == "claim":
         t = tasks.claim(conn, _actor(a), a.cls.split(",") if a.cls else None)
         print(json.dumps(dict(t), ensure_ascii=False, indent=1) if t else "no runnable task")
@@ -46,27 +48,65 @@ def cmd_task(a, conn):
     elif a.sub == "show":
         print(json.dumps(dict(tasks.get(conn, a.id)), ensure_ascii=False, indent=1))
     elif a.sub == "start":
-        path, branch = autopilot.start_task(conn, a.id, _actor(a))
+        try:
+            path, branch = autopilot.start_task(conn, a.id, _actor(a), _session(a))
+        except tasks.TaskOwned as e:
+            print("NOT STARTED: %s. Leave it to its owner." % e)
+            raise SystemExit(3)
         print("work in %s (branch %s)" % (path, branch))
+    elif a.sub == "progress":
+        tasks.set_progress(conn, a.id, a.text, _actor(a))
+    elif a.sub == "merge":
+        t = tasks.get(conn, a.id)
+        res = worker.merge_one(conn, t, worker.load_config(), _actor(a))
+        print(a.id, res, tasks.get(conn, a.id)["merge_note"])
     elif a.sub == "submit":
-        ok, msg = autopilot.submit_task(conn, a.id, _actor(a), a.summary or "")
+        ok, msg = autopilot.submit_task(conn, a.id, _actor(a), a.summary or "", session_id=_session(a))
         print(("OK " if ok else "NOT SUBMITTED: ") + msg)
         if not ok:
             raise SystemExit(1)
 
 
+def _session(a):
+    return getattr(a, "session", None) or autopilot.current_session_id()
+
+
 def cmd_goal(a, conn):
+    sid = _session(a)
     if a.sub == "set":
         ids = [int(x) for x in a.tasks.split(",")] if a.tasks else None
-        print(json.dumps(autopilot.set_goal(conn, a.text or "", ids, actor=_actor(a)), ensure_ascii=False))
+        print(json.dumps(autopilot.set_goal(conn, a.text or "", ids, sid, actor=_actor(a)), ensure_ascii=False))
     elif a.sub == "clear":
-        autopilot.clear_goal(conn, _actor(a), "cleared by command")
+        autopilot.clear_goal(conn, sid, _actor(a), "cleared by command")
         print("cleared")
+    elif a.sub == "project":
+        if a.text:
+            autopilot.set_project_goal(conn, a.text, _actor(a))
+        print(json.dumps(autopilot.get_project_goal(conn), ensure_ascii=False))
     else:
-        g = autopilot.get_goal(conn)
-        print(json.dumps(g, ensure_ascii=False) if g else "no goal")
+        g = autopilot.get_goal(conn, sid)
+        print(json.dumps(g, ensure_ascii=False) if g else "no goal for session %s" % (sid or "-"))
         for t in autopilot.goal_tasks(conn, g):
-            print("#%d [%s] %s" % (t["id"], t["status"], t["title"]))
+            print("#%d [%s] owner %s %s" % (t["id"], t["status"], (t["owner_session_id"] or "-")[:8], t["title"]))
+
+
+def cmd_session(a, conn):
+    sid = _session(a)
+    if a.sub == "role":
+        s = autopilot.set_role(conn, sid, a.role, actor=_actor(a))
+        print("session %s is %s" % (sid[:8], s["role"]))
+    elif a.sub == "stop":
+        n = autopilot.request_stop(conn, sid, actor=_actor(a), everyone=a.all)
+        print("stop requested (%d session%s)" % (n, "" if n == 1 else "s"))
+    elif a.sub == "list":
+        for r in conn.execute("SELECT session_id, role, goal_text, goal_tasks, stop_requested, heartbeat_at "
+                              "FROM sessions ORDER BY heartbeat_at DESC LIMIT 20"):
+            print("%s | %s | %s | %s | stop=%d | %s" % (r["session_id"][:8], r["role"], r["goal_text"] or "-",
+                                                         r["goal_tasks"], r["stop_requested"],
+                                                         time.strftime("%m-%d %H:%M", time.localtime(r["heartbeat_at"]))))
+    else:
+        s = autopilot.get_session(conn, sid)
+        print(json.dumps(s, ensure_ascii=False, default=str) if s else "session %s has no role (consult)" % (sid or "-"))
 
 
 def cmd_hook(a, conn):
@@ -81,17 +121,22 @@ def cmd_hook(a, conn):
             out = autopilot.stop_hook(conn, event)
             if out:
                 print(json.dumps(out, ensure_ascii=False))
+        elif a.event == "prompt":
+            autopilot.prompt_hook(conn, event)
+        elif a.event == "heartbeat":
+            autopilot.heartbeat_hook(conn, event)
         elif a.event == "session-start":
-            ctx = autopilot.session_context(conn, source=event.get("source", ""))
+            ctx = autopilot.session_context(conn, source=event.get("source", ""), session_id=event.get("session_id"))
             if ctx:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
                                                          "additionalContext": ctx}}, ensure_ascii=False))
         elif a.event == "pre-compact":
             if not os.environ.get("FCMACC_NO_AUTOPILOT"):
-                print(autopilot.compact_instructions(conn))
+                print(autopilot.compact_instructions(conn, event.get("session_id")))
         elif a.event == "task-completed":
-            if os.environ.get("FCMACC_NO_AUTOPILOT"):
-                return
+            s = autopilot.get_session(conn, event.get("session_id"))
+            if os.environ.get("FCMACC_NO_AUTOPILOT") or not s or s["role"] not in autopilot.AUTO_ROLES:
+                return                         # consultations and unknown sessions: no test run, no cost
             ok, tail = autopilot.run_verify(autopilot.load_config())
             if not ok:
                 sys.stderr.write("完成条件（テスト）が不合格です。直してから完了にしてください：%s\n%s"
@@ -415,6 +460,7 @@ def main(argv=None):
     t = sp.add_parser("task"); ts = t.add_subparsers(dest="sub", required=True)
     x = ts.add_parser("add"); x.add_argument("title"); x.add_argument("--body"); x.add_argument("--cls", default="general")
     x.add_argument("--priority", type=int, default=50); x.add_argument("--risk", default="L0", choices=["L0", "L1", "L2"])
+    x.add_argument("--after", help="comma-separated task ids this task depends on")
     x = ts.add_parser("list"); x.add_argument("--status")
     x = ts.add_parser("claim"); x.add_argument("--cls")
     x = ts.add_parser("done"); x.add_argument("id", type=int); x.add_argument("--result"); x.add_argument("--handoff")
@@ -423,15 +469,23 @@ def main(argv=None):
     x = ts.add_parser("review"); x.add_argument("id", type=int); x.add_argument("--accept", action="store_true"); x.add_argument("--notes")
     x = ts.add_parser("fail"); x.add_argument("id", type=int); x.add_argument("error")
     x = ts.add_parser("show"); x.add_argument("id", type=int)
-    x = ts.add_parser("start", help="claim a task in this session and prepare its worktree (docs/14)")
-    x.add_argument("id", type=int)
+    x = ts.add_parser("start", help="claim a task for this session (exclusive) and prepare its worktree (docs/14)")
+    x.add_argument("id", type=int); x.add_argument("--session")
     x = ts.add_parser("submit", help="run the completion tests in the worktree, commit, send to cross-vendor review")
-    x.add_argument("id", type=int); x.add_argument("--summary")
-    x = sp.add_parser("goal", help="autopilot goal for interactive sessions (docs/14)")
-    x.add_argument("sub", choices=["set", "clear", "status"]); x.add_argument("text", nargs="?")
-    x.add_argument("--tasks", help="comma-separated task ids (default: all open L0/L1)")
+    x.add_argument("id", type=int); x.add_argument("--summary"); x.add_argument("--session")
+    x = ts.add_parser("progress", help="record where the task stands (kept for whoever takes it over)")
+    x.add_argument("id", type=int); x.add_argument("text")
+    x = ts.add_parser("merge", help="merge a reviewed task into main (tests, conflict handling, push)")
+    x.add_argument("id", type=int)
+    x = sp.add_parser("goal", help="goals (docs/14): set/clear/status = this session's goal; project = the project goal")
+    x.add_argument("sub", choices=["set", "clear", "status", "project"]); x.add_argument("text", nargs="?")
+    x.add_argument("--tasks", help="comma-separated task ids (required for set)"); x.add_argument("--session")
+    x = sp.add_parser("session", help="session roles (docs/14); unregistered sessions are consultations")
+    x.add_argument("sub", choices=["role", "show", "stop", "list"])
+    x.add_argument("role", nargs="?", choices=list(autopilot.ROLES)); x.add_argument("--session")
+    x.add_argument("--all", action="store_true", help="with stop: every session that has a goal")
     x = sp.add_parser("hook", help="Claude Code hook entry point (reads the event JSON on stdin)")
-    x.add_argument("event", choices=["stop", "session-start", "pre-compact", "task-completed"])
+    x.add_argument("event", choices=["stop", "session-start", "pre-compact", "task-completed", "prompt", "heartbeat"])
 
     x = sp.add_parser("log"); x.add_argument("kind"); x.add_argument("summary"); x.add_argument("--task", type=int)
 
@@ -513,7 +567,7 @@ def main(argv=None):
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
      "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
      "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "approval": cmd_approval,
-     "goal": cmd_goal, "hook": cmd_hook, "review": cmd_review}[a.cmd](a, conn)
+     "goal": cmd_goal, "session": cmd_session, "hook": cmd_hook, "review": cmd_review}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":

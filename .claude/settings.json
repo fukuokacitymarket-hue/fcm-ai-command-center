@@ -1,64 +1,97 @@
 {
   "permissions": {
     "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit",
+      "Write",
+      "WebSearch",
+      "WebFetch",
+      "mcp__fcmacc",
       "Bash(bin/fcmacc:*)",
+      "Bash(sh bin/fcmacc:*)",
       "Bash(python3 -m unittest:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(git switch:*)",
-      "Bash(git worktree:*)",
-      "Edit",
-      "Write",
-      "Read",
-      "Glob",
-      "Grep",
-      "WebSearch",
-      "WebFetch",
-      "Bash(git:*)",
-      "Bash(python3:*)",
+      "Bash(git worktree list:*)",
+      "Bash(git worktree add:*)",
+      "Bash(git fetch:*)",
+      "Bash(git merge --ff-only:*)",
+      "Bash(git merge -q --ff-only:*)",
+      "Bash(git rebase -q origin/main)",
+      "Bash(git branch --list:*)",
+      "Bash(git tag:*)",
+      "Bash(git stash list:*)",
+      "Bash(git push origin main)",
+      "Bash(git push -q origin main)",
       "Bash(ls:*)",
       "Bash(cat:*)",
       "Bash(head:*)",
       "Bash(tail:*)",
       "Bash(grep:*)",
-      "Bash(find:*)",
       "Bash(wc:*)",
-      "Bash(sed:*)",
-      "Bash(awk:*)",
       "Bash(sort:*)",
+      "Bash(diff:*)",
       "Bash(mkdir:*)",
-      "Bash(cp:*)",
-      "Bash(mv:*)",
       "Bash(touch:*)",
-      "Bash(chmod:*)",
       "Bash(echo:*)",
       "Bash(printf:*)",
-      "Bash(diff:*)",
-      "Bash(launchctl:*)",
-      "Bash(sqlite3:*)",
-      "Bash(plutil:*)",
       "Bash(which:*)",
       "Bash(date:*)",
-      "Bash(sh bin/*)",
-      "Bash(/bin/sh bin/*)",
-      "mcp__fcmacc"
+      "Bash(plutil -lint:*)",
+      "Bash(launchctl list:*)",
+      "Bash(launchctl print:*)"
     ],
     "deny": [
+      "Bash(curl:*)",
+      "Bash(git branch -D:*)",
+      "Bash(git checkout -- :*)",
+      "Bash(git clean:*)",
+      "Bash(git config:*)",
+      "Bash(git filter-branch:*)",
+      "Bash(git push * +*)",
+      "Bash(git push --force-with-lease:*)",
       "Bash(git push --force:*)",
+      "Bash(git push --mirror:*)",
       "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git restore:*)",
+      "Bash(git worktree remove --force:*)",
+      "Bash(launchctl bootout:*)",
+      "Bash(launchctl bootstrap:*)",
+      "Bash(launchctl enable:*)",
+      "Bash(launchctl load:*)",
+      "Bash(launchctl remove:*)",
+      "Bash(launchctl unload:*)",
       "Bash(rm -rf:*)",
+      "Bash(sqlite3:*)",
+      "Bash(sudo:*)",
+      "Bash(wget:*)",
+      "Edit(./.claude/settings.json)",
+      "Edit(./.claude/settings.local.json)",
+      "Edit(~/.claude/CLAUDE.md)",
+      "Edit(~/.claude/hooks/**)",
+      "Edit(~/.claude/settings.json)",
+      "Edit(~/.claude/settings.local.json)",
+      "Edit(~/.codex/**)",
       "Read(./.env)",
       "Read(./.env.*)",
       "Read(~/.codex/auth.json)",
       "Read(~/.ssh/**)",
-      "Bash(git reset --hard:*)",
-      "Bash(git clean:*)",
-      "Bash(git push --force-with-lease:*)",
-      "Bash(sudo:*)",
-      "Bash(curl:*)"
+      "Write(./.claude/settings.json)",
+      "Write(./.claude/settings.local.json)",
+      "Write(~/.claude/CLAUDE.md)",
+      "Write(~/.claude/hooks/**)",
+      "Write(~/.claude/settings.json)",
+      "Write(~/.claude/settings.local.json)",
+      "Write(~/.codex/**)"
     ],
     "defaultMode": "acceptEdits"
   },
@@ -104,6 +137,29 @@
             "type": "command",
             "command": "sh \"$CLAUDE_PROJECT_DIR/bin/fcmacc\" hook task-completed",
             "timeout": 1200
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/bin/fcmacc\" hook prompt",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/bin/fcmacc\" hook heartbeat",
+            "timeout": 15
           }
         ]
       }
