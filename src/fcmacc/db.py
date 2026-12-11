@@ -1,0 +1,168 @@
+"""SQLite runtime store: schema, migrations, connection and online backup."""
+
+import sqlite3
+import time
+from pathlib import Path
+
+from . import paths
+
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- Durable task queue. A claim is a lease: if the worker dies, the lease
+-- expires and the task is re-queued (see tasks.requeue_expired).
+CREATE TABLE IF NOT EXISTS tasks (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    title         TEXT NOT NULL,
+    body          TEXT NOT NULL DEFAULT '',
+    task_class    TEXT NOT NULL DEFAULT 'general',
+    status        TEXT NOT NULL DEFAULT 'queued'
+                  CHECK (status IN ('queued','claimed','review','blocked_approval','done','failed','cancelled')),
+    priority      INTEGER NOT NULL DEFAULT 50,
+    risk          TEXT NOT NULL DEFAULT 'L0' CHECK (risk IN ('L0','L1','L2')),
+    parent_id     INTEGER REFERENCES tasks(id),
+    depends_on    TEXT NOT NULL DEFAULT '[]',
+    idempotency_key TEXT UNIQUE,
+    claimed_by    TEXT,
+    lease_until   REAL,
+    attempts      INTEGER NOT NULL DEFAULT 0,
+    max_attempts  INTEGER NOT NULL DEFAULT 3,
+    reviewer      TEXT,
+    result        TEXT,
+    handoff       TEXT,
+    created_at    REAL NOT NULL,
+    updated_at    REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, priority DESC, id);
+
+-- Append-only audit log with a hash chain (tamper evidence).
+CREATE TABLE IF NOT EXISTS events (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts        REAL NOT NULL,
+    actor     TEXT NOT NULL,
+    kind      TEXT NOT NULL,
+    task_id   INTEGER,
+    summary   TEXT NOT NULL,
+    detail    TEXT NOT NULL DEFAULT '{}',
+    prev_hash TEXT NOT NULL,
+    hash      TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
+
+-- Shared memory: canonical text lives in Markdown in the repo / Drive;
+-- this table is the searchable index plus small structured facts.
+CREATE TABLE IF NOT EXISTS memory (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind       TEXT NOT NULL DEFAULT 'note'
+               CHECK (kind IN ('decision','fact','lesson','preference','reference','note')),
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    source     TEXT NOT NULL DEFAULT '',
+    author     TEXT NOT NULL DEFAULT '',
+    confidence TEXT NOT NULL DEFAULT 'medium' CHECK (confidence IN ('high','medium','low')),
+    observed_at TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    superseded_by INTEGER REFERENCES memory(id)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+    title, body, source, content='memory', content_rowid='id', tokenize='trigram'
+);
+CREATE TRIGGER IF NOT EXISTS memory_ai AFTER INSERT ON memory BEGIN
+  INSERT INTO memory_fts(rowid, title, body, source) VALUES (new.id, new.title, new.body, new.source);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_ad AFTER DELETE ON memory BEGIN
+  INSERT INTO memory_fts(memory_fts, rowid, title, body, source) VALUES ('delete', old.id, old.title, old.body, old.source);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_au AFTER UPDATE ON memory BEGIN
+  INSERT INTO memory_fts(memory_fts, rowid, title, body, source) VALUES ('delete', old.id, old.title, old.body, old.source);
+  INSERT INTO memory_fts(rowid, title, body, source) VALUES (new.id, new.title, new.body, new.source);
+END;
+
+-- Usage / quota snapshots collected read-only from each provider's local logs.
+CREATE TABLE IF NOT EXISTS usage_snapshots (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          REAL NOT NULL,
+    provider    TEXT NOT NULL,
+    window      TEXT NOT NULL DEFAULT '',
+    used_percent REAL,
+    resets_at   REAL,
+    credits_balance REAL,
+    plan_type   TEXT NOT NULL DEFAULT '',
+    detail      TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_usage_provider_ts ON usage_snapshots(provider, ts);
+
+-- Approval requests for L2 actions. Only a human may decide them.
+CREATE TABLE IF NOT EXISTS approvals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id     INTEGER REFERENCES tasks(id),
+    action      TEXT NOT NULL,
+    reason      TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','expired')),
+    requested_by TEXT NOT NULL,
+    decided_by  TEXT,
+    created_at  REAL NOT NULL,
+    decided_at  REAL
+);
+"""
+
+
+def connect(db_path=None):
+    path = Path(db_path) if db_path else paths.DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=30, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def init(conn):
+    conn.executescript(SCHEMA)
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (str(SCHEMA_VERSION),),
+    )
+    return conn
+
+
+def open_db(db_path=None):
+    return init(connect(db_path))
+
+
+def backup(conn, dest_dir=None, keep=14):
+    """Consistent online backup (safe while other processes write)."""
+    dest_dir = Path(dest_dir) if dest_dir else paths.BACKUP_DIR
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / time.strftime("fcmacc-%Y%m%d-%H%M%S.db")
+    out = sqlite3.connect(str(dest))
+    with out:
+        conn.backup(out)
+    out.close()
+    backups = sorted(dest_dir.glob("fcmacc-*.db"))
+    for old in backups[:-keep]:
+        old.unlink()
+    return dest
+
+
+def restore(src, db_path=None):
+    """Restore a backup file into the live DB path (caller must stop workers)."""
+    src_conn = sqlite3.connect(str(src))
+    dst = connect(db_path)
+    with dst:
+        src_conn.backup(dst)
+    src_conn.close()
+    return dst
+
+
+def integrity_check(conn):
+    return conn.execute("PRAGMA integrity_check").fetchone()[0]

@@ -1,0 +1,153 @@
+"""Command line entry point: `bin/fcmacc <command> ...`"""
+
+import argparse
+import json
+import sys
+import time
+
+from . import adapters, audit, db, memory, paths, router, tasks, usage
+
+
+def _actor(a):
+    return a.actor or "human:owner"
+
+
+def _print_rows(rows, cols):
+    for r in rows:
+        print(" | ".join(str(r[c]) if r[c] is not None else "-" for c in cols))
+
+
+def cmd_init(a, conn):
+    paths.ensure_dirs()
+    print("initialized", paths.DB_PATH, "integrity:", db.integrity_check(conn))
+    audit.log(conn, _actor(a), "system.init", "database initialized")
+
+
+def cmd_task(a, conn):
+    if a.sub == "add":
+        tid = tasks.add(conn, a.title, a.body or "", a.cls, a.priority, a.risk, actor=_actor(a))
+        print("task", tid)
+    elif a.sub == "list":
+        _print_rows(tasks.listing(conn, a.status), ["id", "status", "risk", "task_class", "priority", "claimed_by", "title"])
+    elif a.sub == "claim":
+        t = tasks.claim(conn, _actor(a), a.cls.split(",") if a.cls else None)
+        print(json.dumps(dict(t), ensure_ascii=False, indent=1) if t else "no runnable task")
+    elif a.sub == "done":
+        tasks.complete(conn, a.id, _actor(a), a.result or "", a.handoff or "")
+    elif a.sub == "review-request":
+        tasks.submit_for_review(conn, a.id, _actor(a), a.result or "", a.handoff or "", a.reviewer)
+    elif a.sub == "review":
+        tasks.review(conn, a.id, _actor(a), a.accept, a.notes or "")
+    elif a.sub == "fail":
+        tasks.fail(conn, a.id, _actor(a), a.error)
+    elif a.sub == "show":
+        print(json.dumps(dict(tasks.get(conn, a.id)), ensure_ascii=False, indent=1))
+
+
+def cmd_log(a, conn):
+    audit.log(conn, _actor(a), a.kind, a.summary, task_id=a.task)
+
+
+def cmd_audit(a, conn):
+    if a.sub == "verify":
+        ok, msg = audit.verify(conn)
+        print(("OK " if ok else "BROKEN ") + msg)
+        sys.exit(0 if ok else 1)
+    for e in audit.tail(conn, a.n):
+        print(time.strftime("%m-%d %H:%M:%S", time.localtime(e["ts"])), e["actor"], e["kind"], e["summary"])
+
+
+def cmd_memory(a, conn):
+    if a.sub == "add":
+        print("memory", memory.add(conn, a.title, a.body, a.kind, a.source or "", _actor(a), a.confidence))
+    else:
+        for r in memory.search(conn, a.query, a.limit):
+            print("#%d [%s/%s] %s — %s (src: %s, %s)" % (r["id"], r["kind"], r["confidence"], r["title"],
+                                                     r["body"][:160].replace("\n", " "), r["source"], r["observed_at"]))
+
+
+def cmd_usage(a, conn):
+    if a.sub == "collect":
+        rl, cl, alerts = usage.collect(conn)
+        print(json.dumps({"codex_rate_limits": rl, "alerts": alerts}, ensure_ascii=False, indent=1))
+        sys.exit(2 if any(l == "critical" for l, _ in alerts) else 0)
+    elif a.sub == "codex":
+        print(json.dumps(usage.codex_threads_summary(a.days), ensure_ascii=False, indent=1))
+    elif a.sub == "claude":
+        print(json.dumps(usage.claude_summary(a.days), ensure_ascii=False, indent=1))
+
+
+def cmd_route(a, conn):
+    rl = usage.codex_latest_rate_limits() if not a.offline else None
+    quota = {"codex": rl["used_percent"]} if rl else {}
+    print(json.dumps(router.choose(a.task_class, quota, a.escalate), ensure_ascii=False, indent=1))
+
+
+def cmd_run(a, conn):
+    res = adapters.run(conn, a.agent, a.prompt, a.model, a.effort, a.cwd, a.task, live=a.live, actor=_actor(a))
+    print(json.dumps(res, ensure_ascii=False, indent=1))
+
+
+def cmd_backup(a, conn):
+    if a.sub == "now":
+        print("backup:", db.backup(conn))
+        audit.log(conn, _actor(a), "system.backup", "database backup created")
+    elif a.sub == "restore":
+        db.restore(a.file)
+        print("restored from", a.file)
+
+
+def cmd_recover(a, conn):
+    n = tasks.requeue_expired(conn)
+    ok, msg = audit.verify(conn)
+    print("requeued expired leases:", n, "| integrity:", db.integrity_check(conn), "| audit:", msg)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="fcmacc", description="FCM AI Command Center core CLI")
+    p.add_argument("--actor", help="who is acting, e.g. claude:fable-5.2, codex:gpt-6-astra, human:owner")
+    sp = p.add_subparsers(dest="cmd", required=True)
+
+    sp.add_parser("init")
+
+    t = sp.add_parser("task"); ts = t.add_subparsers(dest="sub", required=True)
+    x = ts.add_parser("add"); x.add_argument("title"); x.add_argument("--body"); x.add_argument("--cls", default="general")
+    x.add_argument("--priority", type=int, default=50); x.add_argument("--risk", default="L0", choices=["L0", "L1", "L2"])
+    x = ts.add_parser("list"); x.add_argument("--status")
+    x = ts.add_parser("claim"); x.add_argument("--cls")
+    x = ts.add_parser("done"); x.add_argument("id", type=int); x.add_argument("--result"); x.add_argument("--handoff")
+    x = ts.add_parser("review-request"); x.add_argument("id", type=int); x.add_argument("--reviewer", required=True)
+    x.add_argument("--result"); x.add_argument("--handoff")
+    x = ts.add_parser("review"); x.add_argument("id", type=int); x.add_argument("--accept", action="store_true"); x.add_argument("--notes")
+    x = ts.add_parser("fail"); x.add_argument("id", type=int); x.add_argument("error")
+    x = ts.add_parser("show"); x.add_argument("id", type=int)
+
+    x = sp.add_parser("log"); x.add_argument("kind"); x.add_argument("summary"); x.add_argument("--task", type=int)
+
+    x = sp.add_parser("audit"); x.add_argument("sub", choices=["tail", "verify"]); x.add_argument("-n", type=int, default=20)
+
+    m = sp.add_parser("memory"); ms = m.add_subparsers(dest="sub", required=True)
+    x = ms.add_parser("add"); x.add_argument("title"); x.add_argument("body"); x.add_argument("--kind", default="note")
+    x.add_argument("--source"); x.add_argument("--confidence", default="medium", choices=["high", "medium", "low"])
+    x = ms.add_parser("search"); x.add_argument("query"); x.add_argument("--limit", type=int, default=10)
+
+    u = sp.add_parser("usage"); u.add_argument("sub", choices=["collect", "codex", "claude"]); u.add_argument("--days", type=int, default=7)
+
+    x = sp.add_parser("route"); x.add_argument("task_class"); x.add_argument("--escalate", type=int, default=0)
+    x.add_argument("--offline", action="store_true")
+
+    x = sp.add_parser("run"); x.add_argument("agent", choices=["codex", "claude"]); x.add_argument("prompt")
+    x.add_argument("--model"); x.add_argument("--effort"); x.add_argument("--cwd"); x.add_argument("--task", type=int)
+    x.add_argument("--live", action="store_true", help="actually execute (default: dry-run)")
+
+    b = sp.add_parser("backup"); b.add_argument("sub", choices=["now", "restore"]); b.add_argument("--file")
+    sp.add_parser("recover")
+
+    a = p.parse_args(argv)
+    conn = db.open_db()
+    {"init": cmd_init, "task": cmd_task, "log": cmd_log, "audit": cmd_audit, "memory": cmd_memory,
+     "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover}[a.cmd](a, conn)
+
+
+if __name__ == "__main__":
+    main()
