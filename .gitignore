@@ -1,0 +1,19 @@
+# runtime state (backed up separately, never committed)
+data/
+*.db
+*.db-wal
+*.db-shm
+# secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+auth.json
+credentials*.json
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+# os
+.DS_Store
