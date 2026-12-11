@@ -97,6 +97,12 @@ def daily(conn, now=None, hours=24):
     mails = conn.execute("SELECT priority, category, draft, sender, subject, summary FROM mail_items WHERE status='open' "
                          "AND category IN ('要返信','要対応','請求・支払') ORDER BY CASE priority WHEN '高' THEN 0 "
                          "WHEN '中' THEN 1 ELSE 2 END, id DESC LIMIT 10").fetchall()
+    from . import sitekb
+    kind = {"changed": "更新", "added": "新規", "removed": "削除"}
+    changes = sitekb.recent_changes(conn, since=now - 86400)[-10:]
+    lines += ["", "## 公式サイトの更新（直近24時間）"]
+    lines += ["- [%s] %s（%s）" % (kind.get(c["change"], c["change"]), c["title"] or c["url"], c["url"])
+              for c in reversed(changes)] or ["なし"]
     lines += ["", "## メール（対応が要るもの）"]
     lines += ["- [%s/%s]%s %s「%s」— %s" % (m["priority"], m["category"], "（下書きあり）" if m["draft"] else "",
                                            m["sender"], m["subject"], m["summary"]) for m in mails] or ["なし"]
