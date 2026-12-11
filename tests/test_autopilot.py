@@ -74,6 +74,13 @@ class TestAutopilot(unittest.TestCase):
         self.assertIn("#%d 作業B" % b, out["reason"])
         self.assertEqual(tasks.get(self.conn, a)["status"], "blocked_approval")
 
+    def test_all_blocked_is_not_reported_as_complete(self):
+        a = tasks.add(self.conn, "作業A", "")
+        autopilot.set_goal(self.conn, "g")
+        self.assertIsNone(self.hook(last_assistant_message="BLOCKED: #%d 無理" % a))
+        kinds = [r[0] for r in self.conn.execute("SELECT summary FROM events WHERE kind='autopilot.goal_cleared'")]
+        self.assertTrue(kinds and "set aside" in kinds[-1])
+
     def test_goal_done_requires_passing_tests(self):
         a = tasks.add(self.conn, "作業A", "")
         autopilot.set_goal(self.conn, "g")

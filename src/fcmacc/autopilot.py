@@ -200,6 +200,11 @@ def stop_hook(conn, event, cfg=None, now=None, verify=None):
                                bool(marker), cfg)
     _meta_set(conn, key, dict(s, updated=now))
     if action == "verify":
+        finished = [t for t in goal_tasks(conn, goal) if t["status"] in ("review", "done")]
+        if not finished:
+            clear_goal(conn, actor, "goal stopped: every task was set aside (%s)" % ", ".join(
+                "#%d" % t["id"] for t in goal_tasks(conn, goal)))
+            return None
         ok, tail = (verify or run_verify)(cfg)
         if ok:
             clear_goal(conn, actor, "goal complete: all tasks submitted/done and tests pass")
