@@ -53,6 +53,30 @@ class TestSecretary(unittest.TestCase):
         self.assertFalse(used)
         self.assertIn("期限・予定", text)                       # plain report instead
 
+    def test_tonight_plan_lists_up_to_5_tasks_with_times_from_the_schedule(self):
+        from fcmacc import breaker, schedule, tasks
+        self.assertIn("## 今夜のAIの作業予定\nなし", secretary.tonight_plan(self.conn))
+        ids = [tasks.add(self.conn, "作業%d" % i, "", priority=60 - i) for i in range(6)]
+        tasks.add(self.conn, "人の承認が要る作業", "", risk="L2", priority=99)
+        self.conn.execute("UPDATE tasks SET status='blocked_approval' WHERE risk='L2'")
+        self.conn.execute("UPDATE tasks SET status='review', reviewer='codex' WHERE id=?", (ids[1],))
+        breaker.trip(self.conn, "codex", "weekly limit")
+        plan = secretary.tonight_plan(self.conn)
+        self.assertIn("- #%d 作業0（実装待ち）" % ids[0], plan)
+        self.assertIn("- #%d 作業1（レビュー待ち・codexの枠切れで保留）" % ids[1], plan)
+        self.assertIn("作業4", plan)
+        self.assertNotIn("作業5", plan)                       # at most 5, by priority
+        self.assertNotIn("人の承認が要る作業", plan)
+        self.assertIn("利用枠で停止中：codex", plan)
+        self.assertIn("無人作業 00:30・04:00、夜間取り込み 02:15、バックアップ 03:30", plan)
+        saved = schedule.JOBS["backup"]
+        schedule.JOBS["backup"] = dict(saved, StartCalendarInterval={"Hour": 5, "Minute": 5})
+        try:
+            self.assertIn("バックアップ 05:05", secretary.tonight_plan(self.conn))   # follows the schedule
+        finally:
+            schedule.JOBS["backup"] = saved
+        self.assertIn("## 今夜のAIの作業予定", secretary.build_context(self.conn))
+
 
 if __name__ == "__main__":
     unittest.main()
