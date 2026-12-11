@@ -41,6 +41,22 @@ def daily(conn, now=None, hours=24):
     lines += ["", "## 承認待ち（L2）"]
     lines += ["- 承認#%d（タスク#%s）%s — %s" % (r["id"], r["task_id"], r["action"], r["reason"]) for r in appr] or ["なし"]
 
+    def reason(task_id, kind):
+        row = conn.execute("SELECT summary FROM events WHERE task_id=? AND kind=? ORDER BY id DESC LIMIT 1",
+                           (task_id, kind)).fetchone()
+        return row["summary"].split(": ", 1)[-1][:120] if row else "理由の記録なし"
+    held = conn.execute("SELECT id, title FROM tasks WHERE status='blocked_approval' AND id NOT IN "
+                        "(SELECT task_id FROM approvals WHERE status='pending' AND task_id IS NOT NULL) "
+                        "ORDER BY id").fetchall()
+    handed = conn.execute("SELECT id, title, avoid_agent FROM tasks WHERE avoid_agent IS NOT NULL "
+                          "AND status IN ('queued','claimed') ORDER BY id").fetchall()
+    lines += ["", "## 保留・別AIへの引き継ぎ"]
+    lines += ["- 保留 #%d %s — %s" % (r["id"], r["title"], reason(r["id"], "autopilot.task_blocked")) for r in held]
+    lines += ["- 引き継ぎ #%d %s（%s以外が担当）— %s" % (r["id"], r["title"], r["avoid_agent"],
+                                                 reason(r["id"], "autopilot.handoff")) for r in handed]
+    if not held and not handed:
+        lines.append("なし")
+
     lines += ["", "## 使用枠"]
     for a in breaker.AGENTS:
         st = breaker.get(conn, a)
