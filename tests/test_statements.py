@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from fcmacc import db, statements  # noqa: E402
+from fcmacc import paths as _paths, db, statements  # noqa: E402
+_paths.RECORDS_DIR = Path(tempfile.mkdtemp(prefix="fcmacc-rec-")) / "records"  # keep test events out of the repo
 
 BANK = ("口座番号,0000000\n"
         "取引日,摘要,出金金額(円),入金金額(円),残高(円)\n"

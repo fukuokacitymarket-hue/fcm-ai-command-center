@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from fcmacc import db, mcp_server, sitekb  # noqa: E402
+from fcmacc import paths as _paths, db, mcp_server, sitekb  # noqa: E402
+_paths.RECORDS_DIR = Path(tempfile.mkdtemp(prefix="fcmacc-rec-")) / "records"  # keep test events out of the repo
 
 CFG = {"base": "https://example.test/", "start_pages": ["/"], "max_pages": 20, "delay": 0,
        "exclude_prefixes": ["/wp-admin", "/login"]}

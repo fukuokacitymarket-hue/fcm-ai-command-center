@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from fcmacc import audit, autopilot, breaker, db, paths, tasks, usage, worker  # noqa: E402
+paths.RECORDS_DIR = Path(tempfile.mkdtemp(prefix="fcmacc-rec-")) / "records"  # keep test events out of the repo
 
 CFG = {"verify_cmd": ["true"], "verify_timeout": 60, "max_continuations_per_session": 5, "max_stall": 2,
        "reviewer": "codex", "body_chars": 200}
@@ -25,7 +26,7 @@ class TestAutopilot(unittest.TestCase):
     def setUp(self):
         self.env = os.environ.pop("FCMACC_NO_AUTOPILOT", None)
         self.tmp = Path(tempfile.mkdtemp(prefix="fcmacc-ap-"))
-        self.saved = (paths.ROOT, paths.DATA_DIR, usage.collect, worker.load_config)
+        self.saved = (paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR, usage.collect, worker.load_config)
         repo = self.tmp / "repo"
         repo.mkdir()
         git(repo, "init", "-q", "-b", "main")
@@ -34,14 +35,14 @@ class TestAutopilot(unittest.TestCase):
         (repo / "README.md").write_text("x\n")
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "init")
-        paths.ROOT, paths.DATA_DIR = repo, self.tmp / "data"
+        paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR = repo, self.tmp / "data", self.tmp / "records"
         usage.collect = lambda *a, **k: (None, None, [])
         worker.load_config = lambda: {"base_branch": "main"}
         self.conn = db.open_db(str(self.tmp / "t.db"))
         self.ev = {"session_id": "s1", "last_assistant_message": "途中です"}
 
     def tearDown(self):
-        paths.ROOT, paths.DATA_DIR, usage.collect, worker.load_config = self.saved
+        paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR, usage.collect, worker.load_config = self.saved
         if self.env is not None:
             os.environ["FCMACC_NO_AUTOPILOT"] = self.env
 

@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from fcmacc import db, paths, receipts  # noqa: E402
+paths.RECORDS_DIR = Path(tempfile.mkdtemp(prefix="fcmacc-rec-")) / "records"  # keep test events out of the repo
 
 FIXTURE = Path(__file__).parent / "fixtures" / "receipt_sample.png"
 OCR_TEXT = "\n".join(["サンプル文具店天神店", "2026年12月10日（木） 14:32", "合計 ¥1,100", "カード番号 4111111111111111",
