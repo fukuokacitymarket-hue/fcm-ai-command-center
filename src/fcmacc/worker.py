@@ -277,7 +277,8 @@ def execute(conn, t, cfg, quota, actor):
         tasks.block_for_approval(conn, t["id"], actor, "run task #%d" % t["id"],
                                  "task text mentions L2 actions %s: needs a human decision" % hits)
         return "blocked"
-    route = router.choose(t["task_class"], quota, exclude_agents=cfg.get("_missing"))
+    avoid = [t["avoid_agent"]] if "avoid_agent" in t.keys() and t["avoid_agent"] else []
+    route = router.choose(t["task_class"], quota, exclude_agents=list(cfg.get("_missing") or []) + avoid)
     if route["agent"] == "human":
         tasks.release(conn, t["id"], actor, route.get("note", "no agent available"))
         return "deferred"

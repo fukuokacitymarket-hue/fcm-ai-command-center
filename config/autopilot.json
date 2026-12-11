@@ -1,0 +1,16 @@
+{
+  "_note": "Interactive-session autopilot (src/fcmacc/autopilot.py, docs/14-autopilot.md). Stop hook continues only while goal tasks are open, quota allows, progress is being made, and caps are not reached.",
+  "verify_cmd": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests"
+  ],
+  "verify_timeout": 900,
+  "max_continuations_per_session": 40,
+  "max_stall": 3,
+  "reviewer": "codex",
+  "body_chars": 1500
+}

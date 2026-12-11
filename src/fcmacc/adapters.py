@@ -45,6 +45,7 @@ _STRIP_ENV += ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI")
 
 def child_env():
     env = {k: v for k, v in os.environ.items() if k not in _STRIP_ENV}
+    env["FCMACC_NO_AUTOPILOT"] = "1"  # unattended runs never get the interactive autopilot hooks (docs/14)
     if paths.NODE_BIN.exists():  # Gemini CLI is a Node script; launchd's PATH has no node
         env["PATH"] = str(paths.NODE_BIN) + os.pathsep + env.get("PATH", "/usr/bin:/bin")
     return env

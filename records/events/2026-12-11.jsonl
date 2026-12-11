@@ -880,3 +880,39 @@
 {"ts": "2026-12-11T23:22:16+0900", "actor": "claude:opus-5.5", "kind": "task.add", "task_id": 4, "summary": "task #4 added: 朝の報告に自動取り込みと作り直しの結果を出す", "detail": {"class": "implementation", "priority": 50, "risk": "L0"}, "hash": "95489f3d447a0d63"}
 {"ts": "2026-12-11T23:22:16+0900", "actor": "claude:opus-5.5", "kind": "task.add", "task_id": 5, "summary": "task #5 added: 夕方の秘書要約に今夜のAIの作業予定を入れる", "detail": {"class": "implementation", "priority": 45, "risk": "L0"}, "hash": "790b744cbbc4e860"}
 {"ts": "2026-12-11T23:22:47+0900", "actor": "claude:opus-5.5", "kind": "implement", "task_id": null, "summary": "worker auto-merge after cross-vendor review + tests (docs/05 L1); queued dev tasks #2-#5 for the nightly worker; disk free 76GB", "detail": {}, "hash": "b4d704c4e2a3f27e"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "human", "kind": "task.add", "task_id": 1, "summary": "task #1 added: 作業A", "detail": {"class": "general", "priority": 60, "risk": "L0"}, "hash": "b1db64afd7ed44ec"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "human", "kind": "task.add", "task_id": 2, "summary": "task #2 added: 作業B", "detail": {"class": "general", "priority": 50, "risk": "L0"}, "hash": "bbeb1f007a57cb0c"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "claude:session", "kind": "autopilot.goal", "task_id": null, "summary": "goal set: g (tasks [1, 2])", "detail": {}, "hash": "5accea9f793dcc40"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.task_blocked", "task_id": 1, "summary": "task #1 set aside: 認証情報が必要", "detail": {}, "hash": "35e8b01f72c99661"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": 2, "summary": "continue with task #2 (round 1, stall 0)", "detail": {}, "hash": "37cc353bd9124bd6"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "human", "kind": "task.add", "task_id": 1, "summary": "task #1 added: 作業A", "detail": {"class": "general", "priority": 50, "risk": "L0"}, "hash": "9b8ac88b4780ba45"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "claude:session", "kind": "autopilot.goal", "task_id": null, "summary": "goal set: 目標X (tasks [1])", "detail": {}, "hash": "6a109e729055fd47"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "human", "kind": "task.add", "task_id": 1, "summary": "task #1 added: 作業A", "detail": {"class": "general", "priority": 50, "risk": "L0"}, "hash": "73c1fcd3f6d2b221"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "claude:session", "kind": "autopilot.goal", "task_id": null, "summary": "goal set: テスト目標 (tasks [1])", "detail": {}, "hash": "18984386dec83255"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": 1, "summary": "continue with task #1 (round 1, stall 0)", "detail": {}, "hash": "8a0941b0fadaaee8"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": 1, "summary": "continue with task #1 (round 2, stall 0)", "detail": {}, "hash": "e6e67db5f84a8111"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": 1, "summary": "continue with task #1 (round 3, stall 1)", "detail": {}, "hash": "ddd7eaaf05ee52b9"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.handoff", "task_id": 1, "summary": "task #1 handed to another agent: 2回続けて進展なし", "detail": {}, "hash": "e6ff36a291ff79f3"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "human", "kind": "task.add", "task_id": 1, "summary": "task #1 added: 作業A", "detail": {"class": "general", "priority": 50, "risk": "L0"}, "hash": "20dc7323bf784daa"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "claude:session", "kind": "autopilot.goal", "task_id": null, "summary": "goal set: g (tasks [1])", "detail": {}, "hash": "0ad7b94f3023f3ff"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "claude:session", "kind": "task.review_requested", "task_id": 1, "summary": "task #1 -> review by codex", "detail": {}, "hash": "a5ec8cf0b02c93be"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": null, "summary": "goal tasks done but tests fail", "detail": {}, "hash": "29544528c3897ec1"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.goal_cleared", "task_id": null, "summary": "goal complete: all tasks submitted/done and tests pass", "detail": {}, "hash": "cc228450a6107070"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "human", "kind": "task.add", "task_id": 1, "summary": "task #1 added: a", "detail": {"class": "general", "priority": 50, "risk": "L0"}, "hash": "07a0d76aa1601ff5"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "human", "kind": "task.add", "task_id": 1, "summary": "task #1 added: 作業A", "detail": {"class": "general", "priority": 50, "risk": "L0"}, "hash": "dfb11e4daec30cc9"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "claude:session", "kind": "autopilot.goal", "task_id": null, "summary": "goal set: g (tasks [1])", "detail": {}, "hash": "5c1a0bac46d21d5a"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "breaker", "kind": "breaker.open", "task_id": null, "summary": "claude breaker open until 12-12 00:34: usage limit", "detail": {}, "hash": "552c359a52dcf892"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.stop", "task_id": null, "summary": "Claudeの利用枠が停止中（usage limit）。残りは夜の無人作業へ回す", "detail": {}, "hash": "3e3af6f9708e5db7"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "breaker", "kind": "breaker.close", "task_id": null, "summary": "claude breaker closed (ok)", "detail": {}, "hash": "1ed878ecc781a4b5"}
+{"ts": "2026-12-11T23:34:39+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": 1, "summary": "continue with task #1 (round 1, stall 0)", "detail": {}, "hash": "7b4ef61ac23ca254"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": 1, "summary": "continue with task #1 (round 2, stall 0)", "detail": {}, "hash": "e39820d233185aa0"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": 1, "summary": "continue with task #1 (round 3, stall 0)", "detail": {}, "hash": "fda6381fa9bcc6a0"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": 1, "summary": "continue with task #1 (round 4, stall 0)", "detail": {}, "hash": "cbee5673fc711356"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "autopilot:s1", "kind": "autopilot.continue", "task_id": 1, "summary": "continue with task #1 (round 5, stall 0)", "detail": {}, "hash": "beb89106910e8743"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "autopilot:s1", "kind": "autopilot.stop", "task_id": null, "summary": "このセッションの継続上限（5回）に達した", "detail": {}, "hash": "9a4864c93d36521c"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "human", "kind": "task.add", "task_id": 1, "summary": "task #1 added: 作業A", "detail": {"class": "general", "priority": 50, "risk": "L0"}, "hash": "e50044db392a6404"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "claude:session", "kind": "task.claim", "task_id": 1, "summary": "task #1 started in session (task/1)", "detail": {}, "hash": "ea396b05ca45d033"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "claude:session", "kind": "task.verify_failed", "task_id": 1, "summary": "task #1: tests fail", "detail": {"tail": ""}, "hash": "d123279d5af22df8"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "claude:session", "kind": "task.review_requested", "task_id": 1, "summary": "task #1 -> review by codex", "detail": {}, "hash": "ffd1d25af22bfb76"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "human", "kind": "task.add", "task_id": 1, "summary": "task #1 added: 作業A", "detail": {"class": "general", "priority": 50, "risk": "L0"}, "hash": "28e12a8a6ce03d4a"}
+{"ts": "2026-12-11T23:34:40+0900", "actor": "claude:session", "kind": "autopilot.goal", "task_id": null, "summary": "goal set: g (tasks [1])", "detail": {}, "hash": "faaccd69e101a78f"}

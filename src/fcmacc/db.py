@@ -244,6 +244,7 @@ ADDED_COLUMNS = [
     ("mail_items", "due", "TEXT NOT NULL DEFAULT ''"),
     ("tasks", "merged_at", "REAL"),
     ("tasks", "merge_note", "TEXT NOT NULL DEFAULT ''"),
+    ("tasks", "avoid_agent", "TEXT"),
 ]
 
 

@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, breaker, curate, db, ingest, mail, mcp_server, memory, paths, disk, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
+from . import (adapters, audit, autopilot, breaker, curate, db, ingest, mail, mcp_server, memory, paths, disk, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
                usage, watch, worker)
 
 
@@ -45,6 +45,62 @@ def cmd_task(a, conn):
         tasks.fail(conn, a.id, _actor(a), a.error)
     elif a.sub == "show":
         print(json.dumps(dict(tasks.get(conn, a.id)), ensure_ascii=False, indent=1))
+    elif a.sub == "start":
+        path, branch = autopilot.start_task(conn, a.id, _actor(a))
+        print("work in %s (branch %s)" % (path, branch))
+    elif a.sub == "submit":
+        ok, msg = autopilot.submit_task(conn, a.id, _actor(a), a.summary or "")
+        print(("OK " if ok else "NOT SUBMITTED: ") + msg)
+        if not ok:
+            raise SystemExit(1)
+
+
+def cmd_goal(a, conn):
+    if a.sub == "set":
+        ids = [int(x) for x in a.tasks.split(",")] if a.tasks else None
+        print(json.dumps(autopilot.set_goal(conn, a.text or "", ids, actor=_actor(a)), ensure_ascii=False))
+    elif a.sub == "clear":
+        autopilot.clear_goal(conn, _actor(a), "cleared by command")
+        print("cleared")
+    else:
+        g = autopilot.get_goal(conn)
+        print(json.dumps(g, ensure_ascii=False) if g else "no goal")
+        for t in autopilot.goal_tasks(conn, g):
+            print("#%d [%s] %s" % (t["id"], t["status"], t["title"]))
+
+
+def cmd_hook(a, conn):
+    """Claude Code hooks (project .claude/settings.json). Never raise: a broken hook must not trap a session."""
+    import sys
+    try:
+        event = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        event = {}
+    try:
+        if a.event == "stop":
+            out = autopilot.stop_hook(conn, event)
+            if out:
+                print(json.dumps(out, ensure_ascii=False))
+        elif a.event == "session-start":
+            ctx = autopilot.session_context(conn, source=event.get("source", ""))
+            if ctx:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                                         "additionalContext": ctx}}, ensure_ascii=False))
+        elif a.event == "pre-compact":
+            if not os.environ.get("FCMACC_NO_AUTOPILOT"):
+                print(autopilot.compact_instructions(conn))
+        elif a.event == "task-completed":
+            if os.environ.get("FCMACC_NO_AUTOPILOT"):
+                return
+            ok, tail = autopilot.run_verify(autopilot.load_config())
+            if not ok:
+                sys.stderr.write("完成条件（テスト）が不合格です。直してから完了にしてください：%s\n%s"
+                                 % (event.get("task_subject", ""), tail))
+                raise SystemExit(2)
+    except SystemExit:
+        raise
+    except Exception as e:  # noqa: BLE001
+        audit.log(conn, "autopilot", "autopilot.hook_error", "%s: %s" % (a.event, str(e)[:300]))
 
 
 def cmd_log(a, conn):
@@ -356,6 +412,15 @@ def main(argv=None):
     x = ts.add_parser("review"); x.add_argument("id", type=int); x.add_argument("--accept", action="store_true"); x.add_argument("--notes")
     x = ts.add_parser("fail"); x.add_argument("id", type=int); x.add_argument("error")
     x = ts.add_parser("show"); x.add_argument("id", type=int)
+    x = ts.add_parser("start", help="claim a task in this session and prepare its worktree (docs/14)")
+    x.add_argument("id", type=int)
+    x = ts.add_parser("submit", help="run the completion tests in the worktree, commit, send to cross-vendor review")
+    x.add_argument("id", type=int); x.add_argument("--summary")
+    x = sp.add_parser("goal", help="autopilot goal for interactive sessions (docs/14)")
+    x.add_argument("sub", choices=["set", "clear", "status"]); x.add_argument("text", nargs="?")
+    x.add_argument("--tasks", help="comma-separated task ids (default: all open L0/L1)")
+    x = sp.add_parser("hook", help="Claude Code hook entry point (reads the event JSON on stdin)")
+    x.add_argument("event", choices=["stop", "session-start", "pre-compact", "task-completed"])
 
     x = sp.add_parser("log"); x.add_argument("kind"); x.add_argument("summary"); x.add_argument("--task", type=int)
 
@@ -426,12 +491,15 @@ def main(argv=None):
     g.add_argument("--live", action="store_true", help="summarize for real (needs owner-approved config)")
 
     a = p.parse_args(argv)
+    if a.cmd == "hook" and os.environ.get("FCMACC_NO_AUTOPILOT"):
+        return  # unattended runs (worker, ingest, mail): no autopilot, and no stray DB in a worktree
     conn = db.open_db()
     {"init": cmd_init, "task": cmd_task, "log": cmd_log, "audit": cmd_audit, "memory": cmd_memory,
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
      "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
-     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "approval": cmd_approval}[a.cmd](a, conn)
+     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "approval": cmd_approval,
+     "goal": cmd_goal, "hook": cmd_hook}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":
