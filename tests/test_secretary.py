@@ -53,6 +53,22 @@ class TestSecretary(unittest.TestCase):
         self.assertFalse(used)
         self.assertIn("期限・予定", text)                       # plain report instead
 
+    def test_tonight_plan_lists_queue_reviews_merges_and_quota(self):
+        from fcmacc import breaker, tasks
+        a = tasks.add(self.conn, "夜にやる作業", "", priority=60)
+        tasks.add(self.conn, "人の承認が要る作業", "", risk="L2")
+        b = tasks.add(self.conn, "レビュー待ち", "")
+        c = tasks.add(self.conn, "取り込み待ち", "")
+        self.conn.execute("UPDATE tasks SET status='review', reviewer='codex' WHERE id=?", (b,))
+        self.conn.execute("UPDATE tasks SET status='done', reviewer='codex' WHERE id=?", (c,))
+        breaker.trip(self.conn, "codex", "weekly limit")
+        plan = secretary.tonight_plan(self.conn)
+        self.assertIn("実装：#%d 夜にやる作業" % a, plan)
+        self.assertNotIn("人の承認が要る作業", plan)
+        self.assertIn("レビュー：#%d レビュー待ち（codex・枠切れで保留）" % b, plan)
+        self.assertIn("取り込み：#%d 取り込み待ち" % c, plan)
+        self.assertIn("利用枠で停止中：codex", plan)
+        self.assertIn("## 今夜の予定", secretary.build_context(self.conn))
 
 if __name__ == "__main__":
     unittest.main()
