@@ -77,6 +77,22 @@ class TestSecretary(unittest.TestCase):
             schedule.JOBS["backup"] = saved
         self.assertIn("## 今夜のAIの作業予定", secretary.build_context(self.conn))
 
+    def test_renamed_job_does_not_break_the_plan(self):
+        from fcmacc import schedule
+        saved = dict(schedule.JOBS)
+        try:
+            schedule.JOBS["backup-v2"] = schedule.JOBS.pop("backup")
+            plan = secretary.tonight_plan(self.conn)
+            self.assertIn("無人作業 00:30・04:00", plan)
+            self.assertNotIn("バックアップ", plan)
+            for job in ("worker", "ingest", "backup-v2"):
+                schedule.JOBS.pop(job)
+            self.assertNotIn("時刻：", secretary.tonight_plan(self.conn))
+            self.assertIn("## 今夜のAIの作業予定", secretary.build_context(self.conn))
+        finally:
+            schedule.JOBS.clear()
+            schedule.JOBS.update(saved)
+
 
 if __name__ == "__main__":
     unittest.main()
