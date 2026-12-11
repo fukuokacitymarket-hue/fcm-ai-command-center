@@ -36,6 +36,9 @@ class Base(unittest.TestCase):
         paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR = repo, self.tmp / "data", self.tmp / "records"
         self.conn = db.open_db(str(self.tmp / "t.db"))
         adapters.claude_auth = lambda: (True, "claude.ai")
+        self.saved_avail = adapters.available_agents
+        adapters.available_agents = lambda: {"claude": {"installed": True}, "codex": {"installed": True},
+                                             "gemini": {"installed": False}, "local": {"installed": None}}
         self.rl = {"used_percent": 10.0, "resets_at": FUTURE}
         usage.codex_latest_rate_limits = lambda *a, **k: self.rl
         self.calls = []
@@ -44,6 +47,7 @@ class Base(unittest.TestCase):
     def tearDown(self):
         (paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR, adapters.run, adapters.claude_auth,
          usage.codex_latest_rate_limits) = self.saved
+        adapters.available_agents = self.saved_avail
 
     def fake(self, exec_text="やったこと：ファイル追加／検証：OK／未解決：なし", verdict=True, fail=None):
         def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, live=False, timeout=0,
@@ -149,6 +153,17 @@ class TestWorker(Base):
         self.fake()
         out = worker.run(self.conn, live=False)
         self.assertEqual(out["steps"][0]["plan"]["agent"], "claude")
+        self.assertEqual(tasks.get(self.conn, tid)["status"], "queued")
+        self.assertEqual(self.calls, [])
+
+    def test_missing_agent_is_excluded(self):
+        tid = tasks.add(self.conn, "調べもの", "", task_class="research")
+        breaker.trip(self.conn, "claude", "test")
+        self.rl = {"used_percent": 100.0, "resets_at": FUTURE}
+        self.fake()
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        # claude stopped, codex over quota, gemini enabled but not installed -> nobody runs it
+        self.assertEqual(out["steps"][0]["result"], "deferred")
         self.assertEqual(tasks.get(self.conn, tid)["status"], "queued")
         self.assertEqual(self.calls, [])
 

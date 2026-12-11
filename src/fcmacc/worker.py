@@ -219,7 +219,7 @@ def execute(conn, t, cfg, quota, actor):
         tasks.block_for_approval(conn, t["id"], actor, "run task #%d" % t["id"],
                                  "task text mentions L2 actions %s: needs a human decision" % hits)
         return "blocked"
-    route = router.choose(t["task_class"], quota)
+    route = router.choose(t["task_class"], quota, exclude_agents=cfg.get("_missing"))
     if route["agent"] == "human":
         tasks.release(conn, t["id"], actor, route.get("note", "no agent available"))
         return "deferred"
@@ -282,10 +282,12 @@ def run(conn, live=None, max_tasks=None, actor="worker", now=None):
         if not adapters.claude_auth()[0]:
             breaker.trip(conn, "claude", "Claude CLI not logged in with a subscription", actor=actor)
         quota = breaker.quota_view(conn, now=now, rl=rl)
+        cfg["_missing"] = [a for a, s in adapters.available_agents().items() if s["installed"] is False]
         out = {"live": live, "quota": quota, "breakers": {a: s["open"] for a, s in states.items()}, "steps": []}
         if not live:
             for t in tasks.listing(conn, "queued", limit=max_tasks):
-                out["steps"].append({"task": t["id"], "plan": router.choose(t["task_class"], quota)})
+                out["steps"].append({"task": t["id"], "plan": router.choose(t["task_class"], quota,
+                                                                            exclude_agents=cfg["_missing"])})
             return out
         for t in conn.execute("SELECT * FROM tasks WHERE status='review' ORDER BY priority DESC, id").fetchall():
             out["steps"].append({"task": t["id"], "review": review_one(conn, t, cfg, quota, actor)})

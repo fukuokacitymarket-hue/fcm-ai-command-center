@@ -40,8 +40,14 @@ class PolicyError(Exception):
 _STRIP_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY")
 
 
+_STRIP_ENV += ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI")
+
+
 def child_env():
-    return {k: v for k, v in os.environ.items() if k not in _STRIP_ENV}
+    env = {k: v for k, v in os.environ.items() if k not in _STRIP_ENV}
+    if paths.NODE_BIN.exists():  # Gemini CLI is a Node script; launchd's PATH has no node
+        env["PATH"] = str(paths.NODE_BIN) + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+    return env
 
 
 def claude_auth():
@@ -97,7 +103,9 @@ def build_claude(prompt, model=None, effort=None, allowed_tools=None, permission
 
 def resolve_gemini_cli():
     import shutil
-    return paths.GEMINI_CLI or shutil.which("gemini") or ""
+    if paths.GEMINI_CLI and os.path.exists(paths.GEMINI_CLI):
+        return paths.GEMINI_CLI
+    return shutil.which("gemini") or ""
 
 
 def build_gemini(prompt, model=None, sandbox=True):
@@ -185,8 +193,11 @@ def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, li
         audit.log(conn, actor, "adapter.result", "local exit=%d in %.0fs" % (res["returncode"], res["seconds"]),
                   task_id=task_id)
         return res
-    p = subprocess.run(argv, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout,
-                       env=child_env())
+    try:
+        p = subprocess.run(argv, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout,
+                           env=child_env())
+    except OSError as e:  # CLI not installed / not executable
+        p = subprocess.CompletedProcess(argv, 127, "", "cannot start %s: %s" % (agent, e))
     res = {"returncode": p.returncode, "seconds": round(time.time() - t0, 1), "stderr": redact(p.stderr),
            "stdout": redact(p.stdout), "stdout_tail": redact(p.stdout[-4000:]), "stderr_tail": redact(p.stderr[-2000:])}
     audit.log(conn, actor, "adapter.result", "%s exit=%d in %.0fs" % (agent, p.returncode, res["seconds"]),

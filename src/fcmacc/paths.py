@@ -21,7 +21,10 @@ CODEX_CLI = os.environ.get(
     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
 )
 CLAUDE_CLI = os.environ.get("FCMACC_CLAUDE_CLI", "")  # resolved lazily, see adapters.py
-GEMINI_CLI = os.environ.get("FCMACC_GEMINI_CLI", "")  # not installed as of 2026-12-11
+# Gemini CLI and its Node.js live under ~/.local/opt (installed by bin/install-gemini).
+LOCAL_OPT = HOME / ".local" / "opt"
+GEMINI_CLI = os.environ.get("FCMACC_GEMINI_CLI", str(LOCAL_OPT / "npm-global" / "bin" / "gemini"))
+NODE_BIN = LOCAL_OPT / "node" / "bin"
 
 
 def ensure_dirs():

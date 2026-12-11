@@ -115,14 +115,14 @@
         },
         {
           "agent": "gemini",
-          "model": "gemini-2.5-pro",
+          "model": null,
           "effort": "medium"
         }
       ]
     }
   },
   "agents": {
-    "_doc": "Agents the router may use. gemini/local stay disabled until the owner decides (open issue #19/#20).",
+    "_doc": "Agents the router may use. Not-installed agents are excluded automatically by the worker. local stays disabled (#20).",
     "claude": {
       "enabled": true
     },
@@ -130,8 +130,8 @@
       "enabled": true
     },
     "gemini": {
-      "enabled": false,
-      "note": "Gemini CLI not installed (needs Node.js + Google sign-in). Free tier may use prompts for training: owner decides what may be sent."
+      "enabled": true,
+      "note": "Owner approved connecting Gemini on 2026-12-11. Used only once installed (bin/install-gemini) and signed in with Google; until then the worker excludes it. Free tier may use prompts for product improvement."
     },
     "local": {
       "enabled": false,

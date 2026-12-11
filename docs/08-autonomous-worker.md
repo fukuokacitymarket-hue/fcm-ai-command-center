@@ -37,7 +37,7 @@
 |---|---|---|
 | Claude | 有効（サブスク） | 単体CLI。無人実行は `acceptEdits` |
 | Codex | 有効（サブスク） | `codex exec`、`workspace-write`。週95%で自動停止 |
-| Gemini | **無効**（未導入） | Gemini CLIのアダプターは実装済み。導入にはNode.jsとGoogleでのサインインが要る。無料枠は送信内容が学習に使われる場合があるので、何を送ってよいかをオーナーが決めてから有効にする（#19） |
+| Gemini | **有効（オーナー承認 12/11）・未導入** | `sh bin/install-gemini` で Node.js（公式LTS、SHA-256検証）と Gemini CLI を `~/.local/opt` に入れ、オーナーが一度 Googleでサインインする。それまではワーカーが自動で除外する。いまは調べもの（research）の3番手。APIキーは子プロセスに渡さない（無料のログイン枠だけを使う）。無料枠は送信内容が製品改善に使われる場合がある |
 | ローカルLLM | **無効**（未導入） | Ollama・mlx_lm.server・LM Studio などOpenAI互換のローカルサーバーを、ループバックアドレスだけに限って呼ぶ。文章処理専用（ファイルは編集しない）。モデル1つで5〜10GB必要だが空きが約21GBのため、ディスク整理（L2）が先（#20） |
 
 有効・無効は `config/models.json` の `agents` で切り替えます。無効のAIはルーターが選ばず、アダプターも実行を拒否します。Geminiの `--yolo`・`-y`・`--approval-mode yolo` は禁止フラグです。

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Install Node.js (official LTS, SHA-256 verified) and Gemini CLI into ~/.local/opt.
+# Touches nothing outside ~/.local/opt: no sudo, no Homebrew, no shell profile edits.
+# Afterwards run Gemini once interactively and choose "Login with Google" (the owner signs in).
+#
+#   sh bin/install-gemini
+set -eu
+
+OPT="$HOME/.local/opt"
+NODE_VERSION="${NODE_VERSION:-v26.15.0}"   # LTS "Lithium" as of 2026-12-11
+ARCH="darwin-arm64"
+TARBALL="node-$NODE_VERSION-$ARCH.tar.xz"
+
+mkdir -p "$OPT"
+if [ ! -x "$OPT/node-$NODE_VERSION-$ARCH/bin/node" ]; then
+  TMP="$(mktemp -d)"
+  trap 'rm -rf "$TMP"' EXIT
+  echo "downloading $TARBALL from nodejs.org ..."
+  curl -fsSL -o "$TMP/$TARBALL" "https://nodejs.org/dist/$NODE_VERSION/$TARBALL"
+  curl -fsSL -o "$TMP/SHASUMS256.txt" "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt"
+  (cd "$TMP" && grep " $TARBALL\$" SHASUMS256.txt | shasum -a 256 -c -)
+  tar -xJf "$TMP/$TARBALL" -C "$OPT"
+fi
+ln -sfn "$OPT/node-$NODE_VERSION-$ARCH" "$OPT/node"
+
+export PATH="$OPT/node/bin:$PATH"
+echo "node $(node --version)"
+npm install --global --prefix "$OPT/npm-global" --no-fund --no-audit @google/gemini-cli
+echo "installed: $OPT/npm-global/bin/gemini ($("$OPT/npm-global/bin/gemini" --version))"
+echo
+echo "Next (owner only): sign in once. Run the line below, pick 'Login with Google', finish in the browser, then type /quit."
+echo "  PATH=\"$OPT/node/bin:\$PATH\" \"$OPT/npm-global/bin/gemini\""
