@@ -1,0 +1,165 @@
+"""Phase 2: quota breaker, unattended worker, morning report. No real AI calls."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from fcmacc import adapters, breaker, db, paths, report, tasks, usage, worker  # noqa: E402
+
+FUTURE = time.time() + 86400
+
+
+def git(cwd, *args):
+    subprocess.run(["git"] + list(args), cwd=str(cwd), check=True, capture_output=True)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="fcmacc-worker-"))
+        self.saved = (paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR, adapters.run, adapters.claude_auth,
+                      usage.codex_latest_rate_limits)
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        git(repo, "config", "user.email", "t@example.invalid")
+        git(repo, "config", "user.name", "test")
+        (repo / "README.md").write_text("x\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "init")
+        paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR = repo, self.tmp / "data", self.tmp / "records"
+        self.conn = db.open_db(str(self.tmp / "t.db"))
+        adapters.claude_auth = lambda: (True, "claude.ai")
+        self.rl = {"used_percent": 10.0, "resets_at": FUTURE}
+        usage.codex_latest_rate_limits = lambda *a, **k: self.rl
+        self.calls = []
+        self.prompts = []
+
+    def tearDown(self):
+        (paths.ROOT, paths.DATA_DIR, paths.RECORDS_DIR, adapters.run, adapters.claude_auth,
+         usage.codex_latest_rate_limits) = self.saved
+
+    def fake(self, exec_text="やったこと：ファイル追加／検証：OK／未解決：なし", verdict=True, fail=None):
+        def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, live=False, timeout=0,
+                actor="", extra_args=None, sandbox=None, permission_mode=None, codex_out=None):
+            reviewing = "レビュー" in prompt.splitlines()[0]
+            self.calls.append((agent, "review" if reviewing else "exec", sandbox, permission_mode, extra_args))
+            self.prompts.append(prompt)
+            if fail:
+                return {"returncode": 1, "stdout": json.dumps({"is_error": True, "result": fail}), "stderr": ""}
+            if reviewing:
+                text = json.dumps({"accept": verdict, "notes": "テストが足りない" if not verdict else "良い"})
+            else:
+                (Path(cwd) / "out.txt").write_text("work\n")
+                text = exec_text
+            if agent == "codex":
+                Path(codex_out).write_text(text, encoding="utf-8")
+                return {"returncode": 0, "stdout": "", "stderr": ""}
+            return {"returncode": 0, "stdout": json.dumps({"result": text}), "stderr": ""}
+        adapters.run = run
+
+
+class TestBreaker(Base):
+    def test_codex_opens_until_reset_and_closes_after(self):
+        budget = usage.load_budget()
+        now = time.time()
+        self.assertTrue(breaker.codex_decision({"used_percent": 100, "resets_at": now + 60}, budget, now)[0])
+        self.assertFalse(breaker.codex_decision({"used_percent": 100, "resets_at": now - 60}, budget, now)[0])
+        self.assertFalse(breaker.codex_decision({"used_percent": 50, "resets_at": now + 60}, budget, now)[0])
+        self.rl = {"used_percent": 100.0, "resets_at": now + 3600}
+        breaker.refresh(self.conn, now=now, rl=self.rl)
+        self.assertEqual(breaker.quota_view(self.conn, now=now, rl=self.rl)["codex"], 100.0)
+        breaker.refresh(self.conn, now=now + 7200, rl=self.rl)
+        self.assertFalse(breaker.is_open(self.conn, "codex", now + 7200))
+
+    def test_claude_cooldown_doubles_and_classify(self):
+        now = time.time()
+        u1 = breaker.trip(self.conn, "claude", "x", now=now)
+        u2 = breaker.trip(self.conn, "claude", "x", now=now)
+        self.assertAlmostEqual(u2 - now, 2 * (u1 - now), delta=1)
+        self.assertEqual(breaker.classify_failure("Claude usage limit reached, resets 5pm"), "quota")
+        self.assertEqual(breaker.classify_failure("Not logged in · Please run /login"), "auth")
+        self.assertIsNone(breaker.classify_failure("SyntaxError"))
+
+
+class TestWorker(Base):
+    def test_full_cycle_exec_then_cross_vendor_review(self):
+        tid = tasks.add(self.conn, "READMEに一行足す", "out.txt を作る", task_class="general")
+        self.fake()
+        out = worker.run(self.conn, live=True, max_tasks=2)
+        self.assertEqual(out["steps"][0]["result"], "submitted")
+        t = tasks.get(self.conn, tid)
+        self.assertEqual((t["status"], t["claimed_by"], t["reviewer"]), ("review", "claude", "codex"))
+        exec_call = self.calls[0]
+        self.assertEqual(exec_call[3], "acceptEdits")
+        log = subprocess.run(["git", "log", "--oneline", "task/%d" % tid], cwd=str(paths.ROOT),
+                             capture_output=True, text=True).stdout
+        self.assertIn("task #%d" % tid, log)
+        out = worker.run(self.conn, live=True)
+        self.assertEqual(out["steps"][0], {"task": tid, "review": "accepted"})
+        self.assertEqual(tasks.get(self.conn, tid)["status"], "done")
+        self.assertEqual(self.calls[-1][:3], ("codex", "review", "read-only"))
+        main_log = subprocess.run(["git", "log", "--oneline", "main"], cwd=str(paths.ROOT),
+                                  capture_output=True, text=True).stdout
+        self.assertNotIn("task #", main_log)  # never merged by the worker
+
+    def test_rejection_requeues_with_notes(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake(verdict=False)
+        worker.run(self.conn, live=True, max_tasks=1)
+        # second run reviews (reject) and immediately retries the task with the notes (attempt 2)
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        self.assertEqual(out["steps"][0]["review"], "rejected")
+        self.assertEqual(out["steps"][1]["result"], "submitted")
+        self.assertIn("テストが足りない", self.prompts[-1])
+        self.assertEqual(tasks.get(self.conn, tid)["attempts"], 2)
+
+    def test_quota_failure_trips_breaker_and_releases(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake(fail="Claude AI usage limit reached")
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        self.assertEqual(out["steps"][0]["result"], "deferred")
+        t = tasks.get(self.conn, tid)
+        self.assertEqual((t["status"], t["attempts"]), ("queued", 0))
+        self.assertTrue(breaker.is_open(self.conn, "claude"))
+
+    def test_l2_text_is_parked_and_l2_risk_not_claimed(self):
+        a = tasks.add(self.conn, "本番にdeployする", "")
+        b = tasks.add(self.conn, "契約変更", "", risk="L2")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=3)
+        self.assertEqual(tasks.get(self.conn, a)["status"], "blocked_approval")
+        self.assertEqual(tasks.get(self.conn, b)["status"], "queued")
+        self.assertEqual(self.calls, [])
+
+    def test_needs_approval_marker_blocks(self):
+        tid = tasks.add(self.conn, "設定の確認", "")
+        self.fake(exec_text="調べた。\nNEEDS_APPROVAL: 既存サイトの設定変更が必要")
+        worker.run(self.conn, live=True, max_tasks=1)
+        self.assertEqual(tasks.get(self.conn, tid)["status"], "blocked_approval")
+
+    def test_dry_run_changes_nothing(self):
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        out = worker.run(self.conn, live=False)
+        self.assertEqual(out["steps"][0]["plan"]["agent"], "claude")
+        self.assertEqual(tasks.get(self.conn, tid)["status"], "queued")
+        self.assertEqual(self.calls, [])
+
+    def test_report(self):
+        tasks.add(self.conn, "作業", "")
+        sent = []
+        path, short = report.write_and_notify(self.conn, notifier=lambda t, m: sent.append(m))
+        self.assertTrue(path.exists())
+        self.assertIn("承認待ち", path.read_text(encoding="utf-8"))
+        self.assertEqual(sent, [short])
+
+
+if __name__ == "__main__":
+    unittest.main()

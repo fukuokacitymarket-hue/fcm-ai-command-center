@@ -36,7 +36,7 @@ def _deps_done(conn, depends_on):
     return conn.execute(q, ids).fetchone()[0] == len(ids)
 
 
-def claim(conn, worker, task_classes=None, lease_seconds=LEASE_SECONDS):
+def claim(conn, worker, task_classes=None, lease_seconds=LEASE_SECONDS, risks=None):
     """Atomically lease the highest-priority runnable task. Returns row or None."""
     requeue_expired(conn)
     now = time.time()
@@ -47,6 +47,8 @@ def claim(conn, worker, task_classes=None, lease_seconds=LEASE_SECONDS):
         ).fetchall()
         for r in rows:
             if task_classes and r["task_class"] not in task_classes:
+                continue
+            if risks and r["risk"] not in risks:
                 continue
             if not _deps_done(conn, r["depends_on"]):
                 continue
@@ -63,6 +65,13 @@ def claim(conn, worker, task_classes=None, lease_seconds=LEASE_SECONDS):
     except Exception:
         conn.execute("ROLLBACK")
         raise
+
+
+def release(conn, task_id, worker, reason=""):
+    """Give a claimed task back without counting the attempt (quota, login, dry run)."""
+    conn.execute("UPDATE tasks SET status='queued', claimed_by=NULL, lease_until=NULL, "
+                 "attempts=max(attempts-1, 0), updated_at=? WHERE id=? AND status='claimed'", (time.time(), task_id))
+    audit.log(conn, worker, "task.release", "task #%d released: %s" % (task_id, reason), task_id=task_id)
 
 
 def heartbeat(conn, task_id, worker, lease_seconds=LEASE_SECONDS):

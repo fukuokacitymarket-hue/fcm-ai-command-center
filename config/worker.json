@@ -1,0 +1,9 @@
+{
+  "_doc": "Unattended worker (src/fcmacc/worker.py, docs/08-autonomous-worker.md). Never pushes or merges; L2 is never claimed.",
+  "live_allowed": true,
+  "risks": ["L0", "L1"],
+  "max_tasks_per_run": 3,
+  "task_timeout_seconds": 2400,
+  "base_branch": "main",
+  "claude_permission_mode": "acceptEdits"
+}

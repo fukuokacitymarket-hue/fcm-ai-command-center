@@ -1,0 +1,83 @@
+"""Morning report: what happened in the last 24 hours, for the owner.
+
+Written to data/reports/YYYY-MM-DD.md (runtime, not committed: it lists task
+titles and branch names only, never conversation text) and announced with a
+macOS notification.
+"""
+
+import json
+import time
+
+from . import audit, breaker, paths, watch
+
+
+def _count(conn, sql, args=()):
+    return conn.execute(sql, args).fetchone()[0]
+
+
+def daily(conn, now=None, hours=24):
+    now = time.time() if now is None else now
+    since = now - hours * 3600
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    lines = ["# 朝の報告 %s" % day, ""]
+
+    by_status = dict(conn.execute("SELECT status, count(*) FROM tasks WHERE updated_at >= ? GROUP BY 1", (since,)).fetchall())
+    lines += ["## タスク（直近%d時間に動いたもの）" % hours]
+    if by_status:
+        lines.append("、".join("%s %d件" % (k, v) for k, v in sorted(by_status.items())))
+    else:
+        lines.append("なし")
+    done = conn.execute("SELECT id, title FROM tasks WHERE status='done' AND updated_at >= ? ORDER BY id", (since,)).fetchall()
+    if done:
+        lines += ["", "レビュー合格（ブランチ `task/<番号>` に残っている。mainへの取り込みは人が判断）："]
+        lines += ["- #%d %s" % (r["id"], r["title"]) for r in done]
+    waiting = conn.execute("SELECT id, title, reviewer FROM tasks WHERE status='review' ORDER BY id").fetchall()
+    if waiting:
+        lines += ["", "レビュー待ち："] + ["- #%d %s（担当 %s）" % (r["id"], r["title"], r["reviewer"]) for r in waiting]
+    failed = conn.execute("SELECT id, title FROM tasks WHERE status='failed' AND updated_at >= ? ORDER BY id", (since,)).fetchall()
+    if failed:
+        lines += ["", "失敗："] + ["- #%d %s" % (r["id"], r["title"]) for r in failed]
+    appr = conn.execute("SELECT id, task_id, action, reason FROM approvals WHERE status='pending' ORDER BY id").fetchall()
+    lines += ["", "## 承認待ち（L2）"]
+    lines += ["- 承認#%d（タスク#%s）%s — %s" % (r["id"], r["task_id"], r["action"], r["reason"]) for r in appr] or ["なし"]
+
+    lines += ["", "## 使用枠"]
+    for a in breaker.AGENTS:
+        st = breaker.get(conn, a)
+        if st["open"] and st["until"] > now:
+            lines.append("- %s：停止中（%s まで）%s" % (a, time.strftime("%m/%d %H:%M", time.localtime(st["until"])), st["reason"]))
+        else:
+            lines.append("- %s：利用可" % a)
+    snap = conn.execute("SELECT used_percent, credits_balance FROM usage_snapshots WHERE provider='codex' "
+                        "ORDER BY ts DESC LIMIT 1").fetchone()
+    if snap:
+        lines.append("- Codex 週の使用率 %.0f%%" % (snap["used_percent"] or 0))
+
+    ing = conn.execute("SELECT detail FROM events WHERE kind='ingest.nightly' AND ts >= ? ORDER BY id DESC LIMIT 1",
+                       (since,)).fetchone()
+    lines += ["", "## 会話の取り込み"]
+    if ing:
+        d = json.loads(ing["detail"] or "{}")
+        lines.append("要約 %s件、登録 %s件、失敗 %s件%s" % (d.get("summarized", 0), d.get("memories", 0), d.get("errors", 0),
+                                                 "（止まった理由：%s）" % d["blocked"] if d.get("blocked") else ""))
+    else:
+        lines.append("記録なし")
+    left = _count(conn, "SELECT count(*) FROM ingest_sources WHERE status='extracted'")
+    lines.append("共有メモリ %d件、未処理の会話 %d件" % (_count(conn, "SELECT count(*) FROM memory WHERE superseded_by IS NULL"), left))
+
+    ok, msg = audit.verify(conn)
+    lines += ["", "## 監査ログ", ("正常" if ok else "**異常**") + "（%s）" % msg, ""]
+    text = "\n".join(lines)
+    short = "完了%d・レビュー待ち%d・失敗%d・承認待ち%d" % (len(done), len(waiting), len(failed), len(appr))
+    return text, short
+
+
+def write_and_notify(conn, notifier=watch.notify_macos, now=None, actor="scheduler"):
+    text, short = daily(conn, now=now)
+    out = paths.DATA_DIR / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / ("%s.md" % time.strftime("%Y-%m-%d", time.localtime(now or time.time())))
+    path.write_text(text, encoding="utf-8")
+    notifier("FCM AI 朝の報告", short)
+    audit.log(conn, actor, "report.daily", "morning report: %s" % short, mirror=False)
+    return path, short

@@ -25,6 +25,12 @@ JOBS = {
     # nightly import of past AI conversations into shared memory (docs/07)
     "ingest": {"args": ["--actor", "scheduler", "ingest", "nightly"],
                "StartCalendarInterval": {"Hour": 2, "Minute": 15}},
+    # unattended worker (docs/08): reviews, then up to max_tasks_per_run queued L0/L1 tasks
+    "worker": {"args": ["--actor", "worker", "worker", "run"],
+               "StartCalendarInterval": [{"Hour": 0, "Minute": 30}, {"Hour": 4, "Minute": 0}]},
+    # morning report to the owner (macOS notification + data/reports/<date>.md)
+    "report": {"args": ["--actor", "scheduler", "report", "--notify"],
+               "StartCalendarInterval": {"Hour": 7, "Minute": 30}},
 }
 
 

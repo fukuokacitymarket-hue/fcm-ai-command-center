@@ -398,9 +398,25 @@ def nightly(conn, actor="scheduler", limit=None):
         out["memories"] += len(res.get("memory_ids", []))
     out["deduped"] = len(memory.dedup(conn, actor=actor))
     out["exported"] = memory.export_markdown(conn, paths.RECORDS_DIR / "knowledge")
+    out["committed"] = commit_knowledge(paths.ROOT)
     audit.log(conn, actor, "ingest.nightly", "ingest: %d summarized, %d memories, %d errors"
               % (out["summarized"], out["memories"], out["errors"]), detail=out)
     return out
+
+
+def commit_knowledge(root):
+    """Local commit of records/knowledge on main only; other paths and branches are never touched. No push."""
+    import subprocess
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root)] + list(args), capture_output=True, text=True, timeout=60)
+    if git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() != "main":
+        return False
+    if not git("status", "--porcelain", "--", "records/knowledge").stdout.strip():
+        return False
+    git("add", "--", "records/knowledge")
+    p = git("commit", "-q", "-m", "chore: nightly knowledge export", "--only", "--", "records/knowledge")
+    return p.returncode == 0
 
 
 def stats(conn):

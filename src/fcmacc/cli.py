@@ -6,7 +6,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import adapters, audit, db, ingest, mcp_server, memory, paths, router, schedule, tasks, usage, watch
+from . import (adapters, audit, breaker, db, ingest, mcp_server, memory, paths, report, router, schedule, tasks,
+               usage, watch, worker)
 
 
 def _actor(a):
@@ -157,9 +158,31 @@ def cmd_mcp(a, conn):
     mcp_server.serve(conn)
 
 
+def cmd_worker(a, conn):
+    if a.sub == "run":
+        live = True if a.live else (False if a.dry_run else None)
+        out = worker.run(conn, live=live, max_tasks=a.max, actor=a.actor or "worker")
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), json.dumps(out, ensure_ascii=False))
+    elif a.sub == "status":
+        rl = usage.codex_latest_rate_limits()
+        st = breaker.refresh(conn, actor=_actor(a), rl=rl)
+        print(json.dumps({"breakers": st, "quota": breaker.quota_view(conn, rl=rl)}, ensure_ascii=False, indent=1))
+    elif a.sub == "reset":
+        breaker.close(conn, a.agent, actor=_actor(a), reason="manual reset")
+        print("closed", a.agent)
+
+
+def cmd_report(a, conn):
+    if a.notify:
+        path, short = report.write_and_notify(conn, actor=a.actor or "scheduler")
+        print(path, short)
+    else:
+        print(report.daily(conn)[0])
+
+
 def cmd_route(a, conn):
     rl = usage.codex_latest_rate_limits() if not a.offline else None
-    quota = {"codex": rl["used_percent"]} if rl else {}
+    quota = breaker.quota_view(conn, rl=rl)
     print(json.dumps(router.choose(a.task_class, quota, a.escalate), ensure_ascii=False, indent=1))
 
 
@@ -230,6 +253,14 @@ def main(argv=None):
 
     sp.add_parser("mcp", help="run the shared-memory MCP server on stdio")
 
+    x = sp.add_parser("worker", help="unattended worker loop and quota breakers (docs/08)")
+    x.add_argument("sub", choices=["run", "status", "reset"]); x.add_argument("agent", nargs="?", choices=list(breaker.AGENTS))
+    x.add_argument("--live", action="store_true"); x.add_argument("--dry-run", action="store_true")
+    x.add_argument("--max", type=int)
+
+    x = sp.add_parser("report", help="morning report of the last 24 hours")
+    x.add_argument("--notify", action="store_true", help="write data/reports/<date>.md and notify on macOS")
+
     g = sp.add_parser("ingest", help="import past AI conversations (docs/07)")
     g.add_argument("sub", choices=["catalog", "stats", "list", "extract", "summarize", "nightly"])
     g.add_argument("refs", nargs="*", help="codex:<id> / claude:<id>")
@@ -242,7 +273,8 @@ def main(argv=None):
     conn = db.open_db()
     {"init": cmd_init, "task": cmd_task, "log": cmd_log, "audit": cmd_audit, "memory": cmd_memory,
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
-     "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest}[a.cmd](a, conn)
+     "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
+     "worker": cmd_worker, "report": cmd_report}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":

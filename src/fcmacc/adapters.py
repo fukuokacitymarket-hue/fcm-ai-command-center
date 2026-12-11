@@ -91,12 +91,16 @@ def build_claude(prompt, model=None, effort=None, allowed_tools=None, permission
 
 
 def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, live=False,
-        timeout=3600, actor="orchestrator", extra_args=None):
+        timeout=3600, actor="orchestrator", extra_args=None, sandbox=None, permission_mode=None,
+        codex_out=None):
+    """sandbox / permission_mode may only narrow or keep the policy defaults; forbidden values are refused."""
     policy = load_policy()
     if agent == "codex":
-        argv = build_codex(prompt, model, effort, cwd, sandbox=policy["codex"]["default_sandbox"])
+        argv = build_codex(prompt, model, effort, cwd, sandbox=sandbox or policy["codex"]["default_sandbox"],
+                           out_file=codex_out)
     elif agent == "claude":
-        argv = build_claude(prompt, model, effort, permission_mode=policy["claude"]["default_permission_mode"],
+        argv = build_claude(prompt, model, effort,
+                            permission_mode=permission_mode or policy["claude"]["default_permission_mode"],
                             extra_args=extra_args)
     else:
         raise ValueError("unknown agent %s (supported: codex, claude)" % agent)
@@ -112,7 +116,7 @@ def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, li
     t0 = time.time()
     p = subprocess.run(argv, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout,
                        env=child_env())
-    res = {"returncode": p.returncode, "seconds": round(time.time() - t0, 1),
+    res = {"returncode": p.returncode, "seconds": round(time.time() - t0, 1), "stderr": redact(p.stderr),
            "stdout": redact(p.stdout), "stdout_tail": redact(p.stdout[-4000:]), "stderr_tail": redact(p.stderr[-2000:])}
     audit.log(conn, actor, "adapter.result", "%s exit=%d in %.0fs" % (agent, p.returncode, res["seconds"]),
               task_id=task_id, detail={"stderr_tail": res["stderr_tail"][-500:]})
