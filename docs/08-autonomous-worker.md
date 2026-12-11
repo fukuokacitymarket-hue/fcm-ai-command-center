@@ -70,3 +70,9 @@ bin/fcmacc worker run --live --max 1
 bin/fcmacc report                   # 報告を画面に出す
 git log task/<番号>                 # 成果を確認（合格すれば自動でmainへ取り込まれる）
 ```
+
+## 実績（朝の報告）
+朝の報告の「実績（直近7日、実装担当ごと）」に、AIごとの提出・合格・不合格・取り込み・失敗の件数を出します。
+- 監査ログ（task.review_requested / task.reviewed / task.merged / task.fail）から集計します。
+- 結果は、そのタスクを最後に提出した担当に数えます。
+- フェーズ4（実績に基づくルーティングの調整）の土台です。
