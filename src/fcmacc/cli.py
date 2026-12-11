@@ -332,6 +332,17 @@ def cmd_approval(a, conn):
         print(a.sub, a.id)
 
 
+def cmd_review(a, conn):
+    from . import relay
+    if a.sub == "packet":
+        ids = [int(x) for x in a.tasks.split(",")] if a.tasks else None
+        path, ids = relay.packet(conn, ids, actor=a.actor or "claude:relay")
+        print("no task in review" if not path else "%s (tasks %s)" % (path, ", ".join("#%d" % i for i in ids)))
+    else:
+        text = sys.stdin.read() if a.file in (None, "-") else open(a.file, encoding="utf-8").read()
+        print(json.dumps(relay.import_verdicts(conn, text, reviewer=a.reviewer, actor=a.actor), ensure_ascii=False))
+
+
 def cmd_agents(a, conn):
     print(json.dumps(adapters.available_agents(), ensure_ascii=False, indent=1))
 
@@ -458,6 +469,9 @@ def main(argv=None):
     x.add_argument("--max", type=int)
 
     sp.add_parser("agents", help="which AI CLIs are installed / enabled")
+    x = sp.add_parser("review", help="review relay for reviewers without an API, e.g. Muse (docs/08)")
+    x.add_argument("sub", choices=["packet", "import"]); x.add_argument("file", nargs="?")
+    x.add_argument("--tasks", help="comma-separated task ids (packet)"); x.add_argument("--reviewer", default="muse")
     x = sp.add_parser("disk", help="disk watch and approval-gated backup clean-up (docs/13)")
     x.add_argument("sub", choices=["status", "plan", "request", "apply"]); x.add_argument("id", nargs="?", type=int)
     x = sp.add_parser("approval", help="list / approve / reject L2 approvals (approve needs --actor human:<name>)")
@@ -499,7 +513,7 @@ def main(argv=None):
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
      "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
      "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "approval": cmd_approval,
-     "goal": cmd_goal, "hook": cmd_hook}[a.cmd](a, conn)
+     "goal": cmd_goal, "hook": cmd_hook, "review": cmd_review}[a.cmd](a, conn)
 
 
 if __name__ == "__main__":

@@ -48,7 +48,7 @@ NIGHT_JOBS = (("worker", "無人作業"), ("ingest", "夜間取り込み"), ("ba
 
 def _times(job):
     """'00:30・04:00' from the launchd calendar of a job in schedule.JOBS."""
-    cal = schedule.JOBS[job].get("StartCalendarInterval") or []
+    cal = (schedule.JOBS.get(job) or {}).get("StartCalendarInterval") or []
     cal = [cal] if isinstance(cal, dict) else cal
     return "・".join("%02d:%02d" % (c.get("Hour", 0), c.get("Minute", 0)) for c in cal) or "随時"
 
@@ -66,7 +66,9 @@ def tonight_plan(conn, now=None):
                                   else "") for r in rows] or ["なし"]
     if blocked:
         lines.append("- 利用枠で停止中：%s" % "、".join(blocked))
-    lines.append("- 時刻：" + "、".join("%s %s" % (name, _times(job)) for job, name in NIGHT_JOBS))
+    times = [(name, _times(job)) for job, name in NIGHT_JOBS if job in schedule.JOBS]  # a renamed job is left out
+    if times:
+        lines.append("- 時刻：" + "、".join("%s %s" % (name, t) for name, t in times))
     return "\n".join(lines)
 
 
