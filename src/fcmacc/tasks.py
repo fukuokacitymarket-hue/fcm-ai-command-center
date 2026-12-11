@@ -157,14 +157,19 @@ def requeue_expired(conn):
         "WHERE status='claimed' AND lease_until < ?",
         (now,),
     ).fetchall()
+    n = 0
     for r in expired:
         new = "failed" if r["attempts"] >= r["max_attempts"] else "queued"
-        conn.execute("UPDATE tasks SET status=?, claimed_by=NULL, owner_session_id=NULL, lease_until=NULL, "
-                     "updated_at=? WHERE id=?", (new, now, r["id"]))
+        # guarded: a session that took the task over in between (fresh lease) must keep it
+        if not conn.execute("UPDATE tasks SET status=?, claimed_by=NULL, owner_session_id=NULL, lease_until=NULL, "
+                            "updated_at=? WHERE id=? AND status='claimed' AND lease_until < ?",
+                            (new, now, r["id"], now)).rowcount:
+            continue
+        n += 1
         audit.log(conn, "system", "task.lease_expired",
                   "task #%d lease of %s expired -> %s (worktree kept for the next owner)" % (
                       r["id"], r["owner_session_id"] or r["claimed_by"], new), task_id=r["id"])
-    return len(expired)
+    return n
 
 
 def submit_for_review(conn, task_id, worker, result, handoff, reviewer):

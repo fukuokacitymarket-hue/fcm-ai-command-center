@@ -321,6 +321,43 @@ class TestMechanics(AutopilotCase):
         self.assertNotIn("目標X", autopilot.session_context(self.conn, session_id=SIDE))
         self.assertIn("目標X", autopilot.compact_instructions(self.conn, MAIN))
 
+    def test_requeue_does_not_undo_a_takeover_that_won_the_race(self):
+        a = tasks.add(self.conn, "作業A", "")
+        tasks.claim_for_session(self.conn, a, "claude:session", MAIN, lease_seconds=1, now=time.time() - 10)
+        other = db.connect(self.db_path)
+        real = self.conn
+
+        class Racy:                     # OTHER takes the task over between requeue's SELECT and UPDATE
+            raced = False
+
+            def execute(self, sql, params=()):
+                if sql.startswith("UPDATE tasks SET status=?") and not Racy.raced:
+                    Racy.raced = True
+                    tasks.claim_for_session(other, a, "claude:session", OTHER)
+                return real.execute(sql, params)
+        self.assertEqual(tasks.requeue_expired(Racy()), 0)
+        t = tasks.get(self.conn, a)
+        self.assertEqual((t["status"], t["owner_session_id"]), ("claimed", OTHER))
+
+    def test_cli_goal_and_session_commands_without_a_goal(self):
+        from fcmacc import cli
+        import contextlib
+        import io
+        os.environ["FCMACC_SESSION_ID"] = "cli-session"
+        saved_db = paths.DB_PATH
+        paths.DB_PATH = Path(self.db_path)
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli.main(["goal", "status"])
+                cli.main(["session", "show"])
+                cli.main(["goal", "clear"])
+            self.assertIn("no goal for session cli-session", out.getvalue())
+            self.assertIn("has no role", out.getvalue())
+        finally:
+            del os.environ["FCMACC_SESSION_ID"]
+            paths.DB_PATH = saved_db
+
     def test_ownership_view(self):
         a = tasks.add(self.conn, "作業A", "")
         self.start(a)

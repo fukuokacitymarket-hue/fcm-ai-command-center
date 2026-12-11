@@ -214,10 +214,12 @@ def fingerprint(conn, sid, goal):
     """Changes only when *this session's* work moved: its goal tasks' states and their worktrees."""
     parts = []
     for t in goal_tasks(conn, goal):
-        parts.append("%d:%s:%s:%s:%s" % (t["id"], t["status"], t["owner_session_id"] == sid, t["attempts"],
-                                          t["progress"]))
+        if t["owner_session_id"] != sid:
+            parts.append("%d:%s" % (t["id"], t["status"]))     # others' progress is not ours
+            continue
+        parts.append("%d:%s:mine:%s:%s" % (t["id"], t["status"], t["attempts"], t["progress"]))
         d = paths.DATA_DIR / "worktrees" / ("task-%d" % t["id"])
-        if t["owner_session_id"] == sid and d.is_dir():
+        if d.is_dir():
             parts += [_git(["rev-parse", "HEAD"], d), _git(["status", "--porcelain"], d)]
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
 
