@@ -1,6 +1,12 @@
-# 共有メモリ：参照先（57件）
+# 共有メモリ：参照先（95件）
 
 `bin/fcmacc memory export` で生成。直接編集せず、DBで直してから書き出す。
+
+## 公式の募集一覧ページ
+
+ストーリーのHPリンク先は、公式サイトの募集一覧ページ https://fukuokacitymarket.com/events/ を使う。
+
+- 確度：high／日付：2026-12-11／出典：`codex:01a1fcee-100b-7b11-b808-4a0e0349f605`／#544
 
 ## 入口はDrive「AI共通開発室」フォルダ
 
@@ -38,6 +44,12 @@ Museの公式発表はhttps://about.fb.com/ja/news/2026/10/muse-personal-ai-agen
 
 - 確度：high／日付：2026-12-10／出典：`codex:01a16bcf-d464-7cf3-9ed4-04abb22abce2`／#86
 
+## 福岡の過去のGW降雨データ（気象庁）
+
+気象庁・福岡観測（福岡市中央区、舞鶴公園の実測ではない）の1991〜2026年5/1〜5を集計。営業時間（11〜21時、最終日19時まで）中に1mm以上の雨があった年は56%、10mm以上28%、20mm以上6%、3日以上の雨は0年。出典：https://www.data.jma.go.jp/stats/etrn/index.php?prec_no=82&block_no=47807
+
+- 確度：high／日付：2026-12-07／出典：`codex:01a1f2e6-e9ee-7b62-93e7-b557aafcefdf`／#652
+
 ## 告知動画と編集データのDrive保存先
 
 完成版動画はDrive（https://drive.google.com/file/d/1lae5AI14VjcSikMM4qEn8q1sgpmF32Ll/view）、パーツと編集データ一式は（https://drive.google.com/file/d/1egdmx-tvlM0vyPM9NmUsYkAvv-J_k9jV/view）に保存されている。動く重なり部分には1〜2pxの隙間が残る。
@@ -62,6 +74,12 @@ Museの公式発表はhttps://about.fb.com/ja/news/2026/10/muse-personal-ai-agen
 
 - 確度：high／日付：2026-12-06／出典：`codex:01a0af1d-fa2a-74b2-a833-9551db47dd1b`／#150
 
+## ほこてんフリマのフライヤー参照画
+
+ほこてんフリマのフライヤーの実画像が人物画の参照元になる。サインの準宇宙人の画像とは別物なので注意する。画像の共有先はGoogle Driveリンクだった。
+
+- 確度：low／日付：2026-12-05／出典：`codex:01a241c3-4014-7662-801a-e2fe5d71d946`／#709
+
 ## 運営計画書・図面の最新版の保存先
 
 最新版の運営計画書・添付図面（工事あり・なしのPDF、編集用Word）は、Google DriveのFolder『1QTnMzbSD8q23BDQTAtrf_2VocQJIx1GF』に保存している。工事なし版の運営計画書・図面が現行の提出版。
@@ -79,6 +97,12 @@ https://github.com/fukuokacitymarket-hue/-FCM- がFCM新サイトのコード・
 サイト全体の雰囲気の参考はunlikesound.comとcircle。ロゴの文字の強弱と組み方の参考は森道市場の2027公式ロゴ。
 
 - 確度：medium／日付：2026-12-01／出典：`codex:01a1aec2-55e8-7442-a02c-7451d14a8255`／#167
+
+## 最安候補はForestway A3コピー用紙
+
+Forestway コピーペーパーEX・A3・2,500枚（68g/㎡）が最安候補で、九州送料込みの1枚約1.7円。PX-S6710Tの普通紙範囲内だが実機出力は未確認。価格は2026-11時点の掲載例で、変動する。
+
+- 確度：medium／日付：2026-11-29／出典：`codex:01a207da-12b3-7612-bcad-bc60150ab4a2`／#817
 
 ## 紹介画像・紹介文は過去の成果物を基準にする
 
@@ -122,11 +146,23 @@ https://github.com/fukuokacitymarket-hue/-FCM- がFCM新サイトのコード・
 
 - 確度：medium／日付：2026-11-25／出典：`codex:01a1c8bb-f786-7af1-a6eb-83c97d6c3fba`／#528
 
+## Canon imagePROGRAF TM系列の公式仕様ページ
+
+canon.jp/biz/product/printer/imageprograf/lineup/tm355-tm350-tm340-tm255-tm250-tm240/spec に、TM-355/350/340/255/250/240の容量、対応用紙、フチなし条件の公式仕様がある。機種選定時の一次情報として使う。
+
+- 確度：high／日付：2026-11-24／出典：`codex:01a20819-6080-7071-b785-e197d5805e0f`／#617
+
 ## 議事録の管理一覧と風CAMP日時順一覧
 
 議事録の管理一覧は、プロジェクトの outputs/recording_minutes/index.html にある(日時・場所候補・全文で検索可能)。風CAMP関連の議事録は 風CAMP_議事録_日時順.html にまとめている。Driveへの記録保存は作業ごとに確認する。
 
 - 確度：medium／日付：2026-11-23／出典：`codex:01a11965-312b-74a0-9581-942f3bd24d1b`／#281
+
+## 収支管理はスプレッドシートの「シミュレーターAI用」
+
+風CAMPの収支は、Googleスプレッドシートの「シミュレーターAI用」タブで管理する。元の予算の横に、WordPressの入金、当日現金、請求書、支払状況を並べている。
+
+- 確度：high／日付：2026-11-20／出典：`codex:01a1f16e-d4b5-7ea1-83df-2c98d92b89da`／#682
 
 ## HP制作費の相場確認に使った公開料金
 
@@ -152,6 +188,18 @@ GitHubのkento69/fcm-membershipで、振替・申込の整理版を下書きPR #
 
 - 確度：medium／日付：2026-11-18／出典：`codex:01a1dee1-d37c-7c83-b524-16d6b1218a7f`／#102
 
+## 近い領域の公開料金の相場
+
+操作できる会場案内は50万円から（https://mcs-corp.co.jp/works/interactive_contents/）。展示会場規模の3Dツアーは35〜60万円（https://www.advalay.co.jp/service/spatial-dx/matterport）。いずれも同一商品ではないため、売価の比較参考にとどめる。
+
+- 確度：medium／日付：2026-11-17／出典：`codex:01a1d3ad-18f7-7091-aafc-1422208fdcb8`／#749
+
+## 顧客向け見積サンプルと社内原価表
+
+社内原価を含まない顧客向け販売見積サンプルは共有ドライブに保存済み（https://drive.google.com/file/d/1CTcmVnbFvCqgVKnA1vaUpRAcvE_ElpRF/view）。機材別の実費・社内原価表は別ファイル（https://drive.google.com/file/d/1EceIIcJb6gAJJcJZhiDC2A8XFYBJf9bE/view）。どちらも仮単価と仮予算を含む。
+
+- 確度：medium／日付：2026-11-17／出典：`codex:01a1d3ad-18f7-7091-aafc-1422208fdcb8`／#748
+
 ## JBL JRX125の公式仕様書
 
 JBL JRX125の公式スペックシート。高さ約109cm、1本42.6kg、メーカー推奨アンプは4Ωで500〜1,000W/ch。参照先: https://jblpro.com/id/site_elements/jrx125-spec-sheet
@@ -170,6 +218,24 @@ JBL JRX125の公式スペックシート。高さ約109cm、1本42.6kg、メー�
 
 - 確度：low／日付：2026-11-17／出典：`codex:01a1e587-d192-7ee2-9263-c7142513ef69`／#369
 
+## FCM公式サイトFAQ・Instagram
+
+出店募集の確認に使う公式情報。FAQ: https://fukuokacitymarket.com/faq/ 　Instagram: https://www.instagram.com/fukuoka_city_market/
+
+- 確度：high／日付：2026-11-16／出典：`codex:01a1b91e-ad42-7963-bcd8-e93eb2ba9f15`／#637
+
+## FCM固定3投稿の分析・原稿案（Drive）
+
+3投稿・計16枚分のページ原稿とキャプションを保存した資料。https://drive.google.com/file/d/1GTK_b_93sO6tucaoObWjDW4Qj0lNJIBP/view
+
+- 確度：high／日付：2026-11-16／出典：`codex:01a1b91e-ad42-7963-bcd8-e93eb2ba9f15`／#636
+
+## ほこてん申込の照合記録（Drive）
+
+2026-11-16時点の一次照合記録: https://drive.google.com/file/d/1b9RG87covH7GrRapiFR7YZbv-8I_Niuv/view ／ 共通開発室の調査結果記録: https://drive.google.com/file/d/11SYeC53a8cK9HYh-US8EcKOPMlNe5TlK/view
+
+- 確度：medium／日付：2026-11-16／出典：`codex:01a1e43c-9905-78e3-b318-085cfd4e252b`／#609
+
 ## FCM Instagram QRコード
 
 FCM公式Instagramへ誘導するQRコードは7種類すべて読み取り確認済み。生成画像の模様ではなく実際に読み取れるコードを使う。告知用サインにはこのQRと正式FCMロゴを載せる。
@@ -182,6 +248,42 @@ FCM公式Instagramへ誘導するQRコードは7種類すべて読み取り確�
 
 - 確度：high／日付：2026-11-15／出典：`codex:01a11aa5-9dea-7ed0-8be9-397e1d91c739`／#224
 
+## ドラレコ無料配布案の事業記録（Drive）
+
+ドラレコ配布で映像を集めてマップ作成に使う案を、未実施の検討案として保存した事業記録。 https://drive.google.com/file/d/1qH4yC1sn3U8_Iiuf10fFCCO0SaDpB6q4/view
+
+- 確度：high／日付：2026-11-13／出典：`codex:01a1d3f3-4f6b-7591-9dac-adc7c0dbab06`／#787
+
+## Hivemapperのデータ保護・プライバシー資料
+
+車載カメラ映像を集めて地図を作る事例。データ保護とプライバシーへの対策を確認する参考資料。 https://docs.hivemapper.com/welcome/data-protection-and-privacy/
+
+- 確度：high／日付：2026-11-13／出典：`codex:01a1d3f3-4f6b-7591-9dac-adc7c0dbab06`／#786
+
+## 布もの作業のローカル出力先
+
+プロジェクトは /Users/inoueyu/Documents/ChatGPT/舞鶴公園対応。出力は output/FCM_舞鶴公園_布もの_20261112/ に、01〜06の番号付きで保存されている。
+
+- 確度：high／日付：2026-11-12／出典：`codex:01a1ce9a-2a4e-7763-b470-94bb678f88ae`／#732
+
+## 布もの事業のDrive保存先
+
+舞鶴公園向けFCM布ものの画像・制作記録の保存先はGoogle Driveの風呂敷事業フォルダ（https://drive.google.com/drive/folders/1zOG-Iw3iX1fBuEUGZ9w7-N34P8I7As1x）。
+
+- 確度：high／日付：2026-11-12／出典：`codex:01a1ce9a-2a4e-7763-b470-94bb678f88ae`／#731
+
+## 作業記録の保存先
+
+作業記録はローカルの output/wordpress-booth-status-20261112/record.txt に保管している。共有Driveへの保存は自動審査で止められたため、ローカルのみが現状。
+
+- 確度：medium／日付：2026-11-12／出典：`codex:01a1cd92-fa47-7810-a213-f12c39006ff7`／#557
+
+## BLOOM PARK特設サイトと引き継ぎ記録の所在
+
+特設サイトはChatGPT上のbloom-park-fukuoka-2027で、閲覧にはログインが必要。引き継ぎ・作業記録はGoogle Driveの引き継ぎフォルダに保存。ログイン後の本番画面とスマホ実機での表示は未確認。
+
+- 確度：medium／日付：2026-11-12／出典：`codex:01a1ceef-263e-7401-83ff-682ee893aa55`／#551
+
 ## 風CAMP公式Instagram・関連URL
 
 公式Instagramは https://www.instagram.com/kaze_camp/ 。鳥栖駅の構内図はJR九州の公式PDFを参照（照合済み）。会員マイページはFukuoka City Marketのmy-account。
@@ -193,6 +295,12 @@ FCM公式Instagramへ誘導するQRコードは7種類すべて読み取り確�
 Fukuoka City Market組織内に基金専用のSupabaseプロジェクト「neko-otasuke-pilot」（東京リージョン）を作成済み。受付・会計・里親管理と書類確認の構造、索引14件を適用し、31表すべてで行単位アクセス制御を有効にしている。既存FCMのDBには変更を加えない。認証情報は記録しない。
 
 - 確度：medium／日付：2026-11-12／出典：`codex:01a1c3dc-87c9-7af2-8dce-0ada4d4a6ce1`／#139
+
+## Fukuoka City Market の運営先
+
+出店者とのDMはInstagramの@fukuoka_city_marketで行う。申込と支払いの管理はWordPress管理画面、出店者向けのマイページはfukuokacitymarket.com/my-account/。詳細なURLは作業時に確認する。
+
+- 確度：medium／日付：2026-11-10／出典：`codex:01a13906-dda3-7992-ab08-d82bd61b2d1b`／#564
 
 ## NEXT MAP関連の保存先と過去投稿
 
@@ -248,6 +356,36 @@ WordPress管理画面の改修内容は、GitHubのkento69/fcm-membershipに記�
 
 - 確度：medium／日付：2026-11-05／出典：`codex:01a19c18-a114-79c0-abe3-44a3d57947f2`／#494
 
+## 風呂敷屋さんのスカーフ案の出力先
+
+作業フォルダは /Users/inoueyu/Documents/ChatGPT/風呂敷屋さん/output/。抽象シンボル案は fcm-abstract-scarf/、連結パターン案は fcm-linked-scarf-refined/、細線の重なり案は fcm-fine-lines-scarf/ に保存されている。
+
+- 確度：medium／日付：2026-11-02／出典：`codex:01a19bf4-540a-71f1-9fcc-2903a30cfbf5`／#755
+
+## 印刷データの共有フォルダ
+
+出店サインや案内の印刷データ一式は、Google Drive の共有フォルダ（folders/1qoLkEA0BtflunGpkdILXqfkcA0riI5v1）に保存している。A1・A3の一括PDFや修正版はここから取得する。
+
+- 確度：medium／日付：2026-10-31／出典：`codex:01a18d3f-d748-72a1-b48b-8e46792f2e6d`／#601
+
+## 開発者向け入場受付素材の保存場所
+
+HTML・CSS・JS・画像素材をまとめた開発者向けフォルダとZIPは、ChatGPTプロジェクトの outputs 配下『風CAMP2026_入場受付_HTML素材_開発者向け_20261025』にある。解凍後に 00_OPEN.html を開くとデモを確認できる。
+
+- 確度：medium／日付：2026-10-30／出典：`codex:01a170a6-dd76-7eb2-a900-640e7829618e`／#779
+
+## 入場受付デモの参照先
+
+一括受付版デモ：https://kazecamp-group-entry-demo.uuu37458.chatgpt.site（ChatGPTログインが必要な非公開サイト）。混在申込み例は ?sample=mixed&pass=1、券種カード見本は ?cards=1 で開ける。
+
+- 確度：medium／日付：2026-10-30／出典：`codex:01a170a6-dd76-7eb2-a900-640e7829618e`／#778
+
+## 連作の出力先
+
+舞鶴公園フリマ連作の出力は、プロジェクトの output/ 配下（maizuru-crowd-snapshot、two-worlds、self-and-society-4、all-versions-height-v2 など）に保存されている。最新の縦位置補正版は all-versions-height-v2。
+
+- 確度：low／日付：2026-10-30／出典：`codex:01a1573e-ee83-7d40-bea7-c9bf808505e8`／#645
+
 ## 生成り代替候補の比較先
 
 ピーターパン CR2003-38-KI（幅96cm、約109.7m/反、税込21,120円/反、折りたたみ原反）https://pi-ta-pan.jp/item03/shirokiji/ 。堀内 日本製NEW2003（幅97cm、110m/反、3反78,462円）。やまよ 薄地2003（幅90cm、在庫約224m）。
@@ -266,11 +404,53 @@ Instagram広告の配信数値は広告管理画面で確認する。2026-10-25�
 
 - 確度：high／日付：2026-10-28／出典：`codex:01a13a47-5cd3-71a2-8981-c9649e669018`／#363
 
+## ピン留め3投稿の制作物の保存場所
+
+シンプル版の素材一式は /Users/inoueyu/Documents/Codex/2026-10-27/new-chat-5/outputs/ 配下にある。表紙と投稿前レビューの確認ページは「FCM_ピン留め3投稿_シンプル版」フォルダ内、ZIPは同階層の「FCM_ピン留め3投稿_シンプル版.zip」。
+
+- 確度：medium／日付：2026-10-27／出典：`codex:01a17c6b-170a-7450-9003-011a928602ce`／#715
+
+## RENT STARのStarlinkレンタル料金の参照先
+
+RENT STARのStarlinkレンタル料金は、公式サイト rentstar.jp で確認する。調査時点では3日間16,500円〜（税込・送料別）だった。料金は変わることがあるため、申込み前に再確認する必要がある。
+
+- 確度：low／日付：2026-10-27／出典：`codex:01a15d1b-0fcb-7c11-b49f-6bcd62e63410`／#593
+
 ## 風Camp全体装飾ブック
 
 会場装飾の参照元。作業フォルダ内の「風Camp-全体装飾ブック.pdf」に、ステージ・会場ゲート・飲食会場の布装飾がまとめられている。
 
 - 確度：high／日付：2026-10-27／出典：`codex:01a157ed-37c7-7a53-ad3a-ce80207f446d`／#262
+
+## 参考TikTok動画の出典
+
+FCM動画の構成・曲・ナレーションの参考にしたTikTok動画は3本（サカナクションの曲を使用）。URLは vt.tiktok.com/ZSg5XToHK、ZSg54A5FC、ZSg54H7Ew。
+
+- 確度：low／日付：2026-10-24／出典：`codex:01a1668a-2f51-7db0-aac9-05c4473a4969`／#669
+
+## FCM動画6本のGoogleドライブフォルダ
+
+完成版6本（縦3本・横3本）を入れたGoogleドライブのフォルダ。URLは https://drive.google.com/drive/folders/17z5ZQA_ZZEWda8N-v2sI_wXBrPFFdnd_ 。
+
+- 確度：medium／日付：2026-10-24／出典：`codex:01a1668a-2f51-7db0-aac9-05c4473a4969`／#668
+
+## Alibaba角型スツール型番9533（2026年10月時点）
+
+Alibabaの角型スタッキングスツール型番9533は、高さ48cm、最低注文100脚、掲載単価328円／脚。日本向け送料は未確認。価格は変動するため、再利用時は必ず再確認する。
+
+- 確度：low／日付：2026-10-23／出典：`codex:01a15b9f-c9be-74c1-bdb1-7936abd64261`／#802
+
+## 八千代工業の折りたたみ椅子（卸・会員限定）
+
+スーパーデリバリーで扱う八千代工業製の折りたたみ樹脂椅子。高さ39cm、耐荷重100kg、畳むと厚さ5cm、8脚入りケース。卸価格は会員限定のため、100脚の見積もりが必要。
+
+- 確度：low／日付：2026-10-23／出典：`codex:01a15b9f-c9be-74c1-bdb1-7936abd64261`／#801
+
+## 風CAMP2026ゲスト登録フォーム
+
+https://docs.google.com/forms/d/e/1FAIpQLSeyVtULjYtAmfDmvYC9AYpmrhXWCjG6HZnZIa8v0Yp9sIDlJA/viewform 。ゲスト1人につき1回入力。回答締切は2026年10月28日（水）。
+
+- 確度：high／日付：2026-10-23／出典：`codex:01a157d3-d102-7f50-95b8-d7ac27f3bc45`／#686
 
 ## i-maku幕の入稿仕様
 
@@ -278,11 +458,29 @@ Instagram広告の配信数値は広告管理画面で確認する。2026-10-25�
 
 - 確度：high／日付：2026-10-23／出典：`codex:01a157ac-62a8-7450-85a8-9aed1100d95d`／#331
 
+## 風CAMP2026公式サイト
+
+開催情報の参照先は https://fukuokacitymarket.com/kazecamp/ 。広告の告知内容や開催情報は、このページを基準に確認する。
+
+- 確度：medium／日付：2026-10-22／出典：`codex:01a16283-107d-7902-b92e-551d134b8424`／#826
+
 ## 唐人町にぎわい市の成果物の保存先
 
 名簿と車両リストは /Users/inoueyu/Documents/Codex/2026-10-21/new-chat/outputs/ 配下に保存している。11月1日分は toujin-20261101 フォルダにExcel（名簿・車両確認表）とPDF（提出用名簿）がある。
 
 - 確度：medium／日付：2026-10-21／出典：`codex:01a15bed-b45a-7fc2-b61c-747e3716247d`／#511
+
+## M5 MacBook Pro仕様（Apple公式）
+
+https://support.apple.com/ja-jp/125405 ： 接続端子と外部ディスプレイ対応の確認に使った参照先。
+
+- 確度：high／日付：2026-10-20／出典：`codex:01a1523d-b10e-7703-b56f-ac5d3b75d4c6`／#578
+
+## ほこてんの出店者資料の所在
+
+ほこてん関連の申込一覧と過去の出店者資料（応募情報）はGoogle Driveにある。出店者の照合はまずここを確認する。
+
+- 確度：medium／日付：2026-10-19／出典：`codex:01a1533c-51af-7e92-962b-01b9aa4ae7f2`／#586
 
 ## 対象サイトの導線ページ
 
@@ -295,6 +493,12 @@ Instagram広告の配信数値は広告管理画面で確認する。2026-10-25�
 本番と接続しない非公開デモ(fcm-flow-lab-20261017)で、現状版と改善版を切り替えて券売・個人出店・事業者出店を試せる。URLは共有せず別途保管する。仕様資料はCodexプロジェクトのoutputs/fcm-flow-audit-20261017/index.htmlに保存。
 
 - 確度：high／日付：2026-10-19／出典：`codex:01a1492d-d5de-7250-a606-4f12bd0c7760`／#474
+
+## Meta広告のリール向け公式ガイド
+
+Facebook・Instagramのリール広告の仕様と推奨は、Meta公式の広告ガイド（https://www.facebook.com/business/ads/facebook-instagram-reels-ads）で確認できる。縦型・音ありの推奨方向に沿って制作している。入稿時にボタンや説明文との重なりをプレビューで最終確認する必要がある。
+
+- 確度：medium／日付：2026-10-17／出典：`codex:01a13e1c-3e8f-7130-b526-1e948252d859`／#741
 
 ## FCM素材の参照先
 
@@ -338,8 +542,32 @@ FCMの過去素材（ロゴ・写真）と、ほこてん用の動画素材はGo
 
 - 確度：medium／日付：2026-10-08／出典：`codex:01a11431-ddca-7e01-b46a-2fee9e3cdedd`／#389
 
+## 参考リンク一覧と資料の所在
+
+参考リンク27件の一覧CSVは、プロジェクトの output/fcm-furniture-research/世界の家具参考リンク.csv にある。資料は output/pdf/FCM_家具量産研究_指定2材24案.pdf（14ページ、24案）。
+
+- 確度：high／日付：2026-10-07／出典：`codex:01a114f8-bb9d-7222-b8b0-57f4ab259400`／#794
+
+## 海外の参考制作事例
+
+francesca.fyi/flatpack-cnc-furniture/ は、展示用にスツール12脚と机3台をまとめて製作し分解収納した事例。modelplatform.net のplywood-stoolは、同じ幅の部材を繰り返すスツールの参考になる。
+
+- 確度：medium／日付：2026-10-07／出典：`codex:01a114f8-bb9d-7222-b8b0-57f4ab259400`／#793
+
+## ほこてんフリマ選考の作業ファイル
+
+選考用Googleスプレッドシートは https://docs.google.com/spreadsheets/d/106LbrUoqhM-ExmTeFNk9UC3jAYdIfi3dUbfDZB06gzA/edit にある。ローカルの出力先は /Users/inoueyu/Documents/Codex/2026-09-28/new-chat-2/outputs/ほこてんフリマ選考/。
+
+- 確度：medium／日付：2026-09-28／出典：`codex:01a0e6b3-7bd2-76d2-a5eb-6e9d50db9620`／#661
+
 ## FCMフォロワーランキング公開ページ
 
 共有用の公開URL：https://fcm-follower-ranking.uuu37458.chatgpt.site （上位100・全件検索）。飲食店ジャンル別ランキング：https://fcm-follower-ranking.uuu37458.chatgpt.site/food.html
 
 - 確度：high／日付：2026-09-25／出典：`codex:01a0aecf-30ef-7f31-b1b6-b8c63e5cf9e3`／#451
+
+## 最新の営業資料（全20ページ版）
+
+最新版は全20ページのPowerPoint「FCM_Brand_Company_Profile_2026_FINAL.pptx」。2026年8月時点の開催履歴を反映済み。作成物はCodexの outputs フォルダにある。
+
+- 確度：medium／日付：2026-08-09／出典：`codex:019fdaa8-f29e-7cf2-9139-6601a8934e35`／#629
