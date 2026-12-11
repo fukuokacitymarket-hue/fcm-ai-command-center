@@ -15,6 +15,12 @@ def _count(conn, sql, args=()):
     return conn.execute(sql, args).fetchone()[0]
 
 
+def _commit_of(note):
+    """'merged 1a2b3c4d5e' -> 'コミット 1a2b3c4d5e' (merge_note is written by worker.merge_one)."""
+    parts = (note or "").split()
+    return "コミット " + parts[1] if len(parts) == 2 and parts[0] == "merged" else (note or "コミット不明")
+
+
 def daily(conn, now=None, hours=24):
     now = time.time() if now is None else now
     since = now - hours * 3600
@@ -27,17 +33,20 @@ def daily(conn, now=None, hours=24):
         lines.append("、".join("%s %d件" % (k, v) for k, v in sorted(by_status.items())))
     else:
         lines.append("なし")
-    merged = conn.execute("SELECT id, title FROM tasks WHERE merged_at >= ? ORDER BY id", (since,)).fetchall()
+    merged = conn.execute("SELECT id, title, merge_note FROM tasks WHERE merged_at >= ? ORDER BY id", (since,)).fetchall()
     if merged:
-        lines += ["", "mainへ取り込み済み："] + ["- #%d %s" % (r["id"], r["title"]) for r in merged]
+        lines += ["", "mainへ取り込み済み："] + ["- #%d %s（%s）" % (r["id"], r["title"], _commit_of(r["merge_note"]))
+                                                for r in merged]
     done = conn.execute("SELECT id, title, merge_note FROM tasks WHERE status='done' AND merged_at IS NULL "
                         "AND updated_at >= ? ORDER BY id", (since,)).fetchall()
     if done:
         lines += ["", "レビュー合格・取り込み待ち（夜のワーカーがテスト後に取り込む）："]
         lines += ["- #%d %s%s" % (r["id"], r["title"], "（%s）" % r["merge_note"] if r["merge_note"] else "")
                   for r in done]
-    redo = conn.execute("SELECT id, title, merge_note FROM tasks WHERE merged_at IS NULL AND merge_note IS NOT NULL "
-                        "AND status NOT IN ('done') AND updated_at >= ? ORDER BY id", (since,)).fetchall()
+    # sent back by the merge step: a conflict or failing tests (a resolved conflict waiting for re-review is not one)
+    redo = conn.execute("SELECT id, title, merge_note FROM tasks WHERE merged_at IS NULL AND status IN ('queued','review') "
+                        "AND (merge_note LIKE '%衝突%' OR merge_note LIKE '%テストが不合格%') "
+                        "AND merge_note NOT LIKE '衝突を解消%' AND updated_at >= ? ORDER BY id", (since,)).fetchall()
     if redo:
         lines += ["", "取り込めず作り直し："] + ["- #%d %s — %s" % (r["id"], r["title"], r["merge_note"][:120])
                                                 for r in redo]
