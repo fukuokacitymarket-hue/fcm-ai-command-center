@@ -27,10 +27,20 @@ def daily(conn, now=None, hours=24):
         lines.append("、".join("%s %d件" % (k, v) for k, v in sorted(by_status.items())))
     else:
         lines.append("なし")
-    done = conn.execute("SELECT id, title FROM tasks WHERE status='done' AND updated_at >= ? ORDER BY id", (since,)).fetchall()
+    merged = conn.execute("SELECT id, title FROM tasks WHERE merged_at >= ? ORDER BY id", (since,)).fetchall()
+    if merged:
+        lines += ["", "mainへ取り込み済み："] + ["- #%d %s" % (r["id"], r["title"]) for r in merged]
+    done = conn.execute("SELECT id, title, merge_note FROM tasks WHERE status='done' AND merged_at IS NULL "
+                        "AND updated_at >= ? ORDER BY id", (since,)).fetchall()
     if done:
-        lines += ["", "レビュー合格（ブランチ `task/<番号>` に残っている。mainへの取り込みは人が判断）："]
-        lines += ["- #%d %s" % (r["id"], r["title"]) for r in done]
+        lines += ["", "レビュー合格・取り込み待ち（夜のワーカーがテスト後に取り込む）："]
+        lines += ["- #%d %s%s" % (r["id"], r["title"], "（%s）" % r["merge_note"] if r["merge_note"] else "")
+                  for r in done]
+    redo = conn.execute("SELECT id, title, merge_note FROM tasks WHERE merged_at IS NULL AND merge_note IS NOT NULL "
+                        "AND status NOT IN ('done') AND updated_at >= ? ORDER BY id", (since,)).fetchall()
+    if redo:
+        lines += ["", "取り込めず作り直し："] + ["- #%d %s — %s" % (r["id"], r["title"], r["merge_note"][:120])
+                                                for r in redo]
     waiting = conn.execute("SELECT id, title, reviewer FROM tasks WHERE status='review' ORDER BY id").fetchall()
     if waiting:
         lines += ["", "レビュー待ち："] + ["- #%d %s（担当 %s）" % (r["id"], r["title"], r["reviewer"]) for r in waiting]
