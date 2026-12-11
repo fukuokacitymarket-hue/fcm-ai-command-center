@@ -106,6 +106,24 @@ class TestMemory(unittest.TestCase):
         self.assertEqual(len(memory.search(c, "経理")), 1)   # 2 chars -> LIKE fallback
 
 
+class TestMemoryCuration(unittest.TestCase):
+    def test_dedup_keeps_confident_entry(self):
+        c = fresh()
+        a = memory.add(c, "新サイトの正本はGitHub", "新サイトのコードはGitHubを正本にする", kind="decision", confidence="medium")
+        b = memory.add(c, "新サイトの正本はGitHub", "新サイトのコードはGitHubを正本にする。", kind="decision", confidence="high")
+        memory.add(c, "別の話", "LINEのレシート登録は無料枠で始める", kind="decision")
+        pairs = memory.dedup(c)
+        self.assertEqual(pairs, [(a, b)])
+        self.assertEqual(len(memory.search(c, "正本はGitHub")), 1)
+
+    def test_export_markdown(self):
+        c = fresh()
+        memory.add(c, "教訓A", "本文", kind="lesson", source="codex:x")
+        out = Path(TMP) / "knowledge"
+        self.assertEqual(memory.export_markdown(c, out), {"lesson": 1})
+        self.assertIn("codex:x", (out / "lesson.md").read_text(encoding="utf-8"))
+
+
 class TestBackup(unittest.TestCase):
     def test_backup_restore(self):
         c = fresh()

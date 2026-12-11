@@ -59,6 +59,13 @@ def cmd_audit(a, conn):
 
 
 def cmd_memory(a, conn):
+    if a.sub == "dedup":
+        pairs = memory.dedup(conn, a.threshold, actor=a.actor or "claude:dedup", apply=not a.dry_run)
+        print("%d near-duplicates %s" % (len(pairs), "found" if a.dry_run else "superseded"))
+        return
+    if a.sub == "export":
+        print(json.dumps(memory.export_markdown(conn, paths.RECORDS_DIR / "knowledge"), ensure_ascii=False))
+        return
     if a.sub == "add":
         print("memory", memory.add(conn, a.title, a.body, a.kind, a.source or "", _actor(a), a.confidence))
     else:
@@ -203,6 +210,8 @@ def main(argv=None):
     x = ms.add_parser("add"); x.add_argument("title"); x.add_argument("body"); x.add_argument("--kind", default="note")
     x.add_argument("--source"); x.add_argument("--confidence", default="medium", choices=["high", "medium", "low"])
     x = ms.add_parser("search"); x.add_argument("query"); x.add_argument("--limit", type=int, default=10)
+    x = ms.add_parser("dedup"); x.add_argument("--threshold", type=float, default=0.5); x.add_argument("--dry-run", action="store_true")
+    ms.add_parser("export")
 
     u = sp.add_parser("usage"); u.add_argument("sub", choices=["collect", "codex", "claude", "watch"]); u.add_argument("--days", type=int, default=7)
 

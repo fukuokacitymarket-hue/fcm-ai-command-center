@@ -396,6 +396,8 @@ def nightly(conn, actor="scheduler", limit=None):
         streak = 0
         out["summarized"] += 1
         out["memories"] += len(res.get("memory_ids", []))
+    out["deduped"] = len(memory.dedup(conn, actor=actor))
+    out["exported"] = memory.export_markdown(conn, paths.RECORDS_DIR / "knowledge")
     audit.log(conn, actor, "ingest.nightly", "ingest: %d summarized, %d memories, %d errors"
               % (out["summarized"], out["memories"], out["errors"]), detail=out)
     return out

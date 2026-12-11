@@ -40,3 +40,73 @@ def search(conn, query, limit=10, include_superseded=False):
            + ("" if include_superseded else " AND m.superseded_by IS NULL")
            + " ORDER BY rank LIMIT ?")
     return conn.execute(sql, (phrase, limit)).fetchall()
+
+
+# ---------------------------------------------------------------- dedup / export
+
+def _grams(text):
+    t = "".join(str(text).split()).lower()
+    return {t[i:i + 3] for i in range(max(1, len(t) - 2))}
+
+
+def _similar(a, b):
+    if not a or not b:
+        return 0.0
+    return len(a & b) / float(len(a | b))
+
+
+_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def dedup(conn, threshold=0.5, actor="claude:dedup", apply=True):
+    """Mark near-duplicate entries (same kind, similar title+body) as superseded.
+
+    Keeps the most confident, then the most recent observation; nothing is deleted.
+    """
+    rows = conn.execute("SELECT id, kind, title, body, confidence, observed_at FROM memory "
+                        "WHERE superseded_by IS NULL").fetchall()
+    by_kind = {}
+    for r in rows:
+        by_kind.setdefault(r["kind"], []).append(
+            (r, _grams(r["title"]), _grams(r["title"] + r["body"])))
+    pairs = []
+    for items in by_kind.values():
+        items.sort(key=lambda x: (_RANK.get(x[0]["confidence"], 3), "~" if not x[0]["observed_at"] else
+                                  "".join(chr(255 - ord(c)) for c in x[0]["observed_at"])))
+        kept = []
+        for r, tg, bg in items:
+            dup = next((k for k in kept if _similar(tg, k[1]) >= 0.6 or _similar(bg, k[2]) >= threshold), None)
+            if dup:
+                pairs.append((r["id"], dup[0]["id"]))
+            else:
+                kept.append((r, tg, bg))
+    if apply:
+        for old, keep in pairs:
+            conn.execute("UPDATE memory SET superseded_by=? WHERE id=?", (keep, old))
+        audit.log(conn, actor, "memory.dedup", "%d near-duplicate entries superseded" % len(pairs), mirror=False)
+    return pairs
+
+
+KIND_JA = {"decision": "判断", "fact": "事実", "lesson": "教訓", "preference": "方針・好み",
+           "reference": "参照先", "note": "メモ"}
+
+
+def export_markdown(conn, out_dir):
+    """Write active entries to Markdown, one file per kind (canonical text, ADR-0004)."""
+    from pathlib import Path
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    counts = {}
+    for kind, ja in KIND_JA.items():
+        rows = conn.execute("SELECT * FROM memory WHERE kind=? AND superseded_by IS NULL "
+                            "ORDER BY observed_at DESC, id DESC", (kind,)).fetchall()
+        if not rows:
+            continue
+        lines = ["# 共有メモリ：%s（%d件）" % (ja, len(rows)), "",
+                 "`bin/fcmacc memory export` で生成。直接編集せず、DBで直してから書き出す。", ""]
+        for r in rows:
+            lines += ["## %s" % redact(r["title"]), "", redact(r["body"]), "",
+                      "- 確度：%s／日付：%s／出典：`%s`／#%d" % (r["confidence"], r["observed_at"], r["source"], r["id"]), ""]
+        (out / ("%s.md" % kind)).write_text("\n".join(lines), encoding="utf-8")
+        counts[kind] = len(rows)
+    return counts

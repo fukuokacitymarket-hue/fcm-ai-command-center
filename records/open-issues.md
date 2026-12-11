@@ -17,4 +17,4 @@
 | 13 | 共有メモリMCPサーバーをCodexに登録する（`~/.codex/config.toml` に `[mcp_servers.fcmacc]` を追記） | 中 | オーナー承認→Claude | L2（既存設定の変更） | **解決** 2026-12-11（オーナー承認、`codex mcp add` で登録。Codexのセッションからの実利用は未確認） |
 | 14 | Codexの古い会話記録（目録398件中361件）はzstd形式で圧縮されており、このMacには展開手段がない（macOS標準のlibarchiveも非対応）。展開には `zstandard`（PyPI）か `zstd` コマンドの導入が必要（ダウンロードを伴うので承認が必要）。導入すれば `ingest extract` がそのまま読む | 中 | オーナー承認→Claude | L2（ダウンロード・導入） | **解決** 2026-12-11（オーナー承認。`pip install --user zstandard` で導入し、圧縮記録を含む420件を抽出済み） |
 | 15 | 過去の会話の要約（段階3）で、Anthropicへ送ってよい範囲を決める（プロジェクト・期間・除外。Codexの会話を別ベンダーに送ることを含む）。決まったら `config/ingest.json` に反映 | 中 | オーナー | L2（外部送信） | **解決** 2026-12-11（オーナーが全件の送信を承認。`config/ingest.json` で有効化） |
-| 16 | 単体のClaude CLIがログインしていない（`Not logged in`）。デスクトップアプリ内の認証は引き継がれない。夜間の要約（`local.fcmacc.ingest`）とフェーズ2の無人実行の前提。オーナーがターミナルで `claude auth login` を一度実行する（サインインは本人のみ） | **高** | オーナー | L2（認証） | 未対応 |
+| 16 | 単体のClaude CLIがログインしていない（`Not logged in`）。デスクトップアプリ内の認証は引き継がれない。夜間の要約（`local.fcmacc.ingest`）とフェーズ2の無人実行の前提。オーナーがターミナルで `claude auth login` を一度実行する（サインインは本人のみ） | **高** | オーナー | L2（認証） | **解決** 2026-12-11（オーナーが `claude auth login` を実行。認証方式は claude.ai のサブスク） |
