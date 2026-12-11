@@ -159,7 +159,7 @@ def evaluate(rl, budget, last_balance=None):
     return alerts
 
 
-def collect(conn, actor="usage-collector"):
+def collect(conn, actor="usage-collector", mirror=True):
     rl = codex_latest_rate_limits()
     last = conn.execute("SELECT credits_balance FROM usage_snapshots WHERE provider='codex' "
                         "ORDER BY ts DESC LIMIT 1").fetchone()
@@ -174,5 +174,5 @@ def collect(conn, actor="usage-collector"):
                  (time.time(), "claude", "24h", json.dumps(cl)))
     alerts = evaluate(rl, load_budget(), last["credits_balance"] if last else None)
     audit.log(conn, actor, "usage.collect", "usage snapshot collected (%d alerts)" % len(alerts),
-              detail={"codex": rl, "alerts": alerts})
+              detail={"codex": rl, "alerts": alerts}, mirror=mirror)
     return rl, cl, alerts

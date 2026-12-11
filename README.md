@@ -8,6 +8,7 @@
 - アーキテクチャ：[docs/03-architecture.md](docs/03-architecture.md)
 - ロードマップと実務機能：[docs/04-roadmap.md](docs/04-roadmap.md)
 - 権限ポリシー：[docs/05-permission-policy.md](docs/05-permission-policy.md)
+- 運用手順（定期実行・通知・共有メモリMCP）：[docs/06-operations.md](docs/06-operations.md)
 - 設計判断：[docs/adr/](docs/adr/)
 - **作業規約（全AI共通）**：[AGENTS.md](AGENTS.md) ／ **現在地**：[handoff/CURRENT.md](handoff/CURRENT.md)
 
@@ -21,12 +22,14 @@ bin/fcmacc run codex "..." --model gpt-6-astra --effort medium   # 既定は試�
 bin/fcmacc memory search "レシート"
 bin/fcmacc audit verify
 bin/fcmacc backup now
+bin/fcmacc schedule status                # 定期実行（枠監視・バックアップ）の状態
+bin/fcmacc mcp                            # 共有メモリMCPサーバー（stdio）
 python3 -m unittest discover -s tests
 ```
 
 ## 構成
 ```
-src/fcmacc/   core: db, tasks, audit, memory, usage, router, adapters, redact, cli
+src/fcmacc/   core: db, tasks, audit, memory, usage, router, adapters, redact, cli, watch, schedule, mcp_server
 config/       policy.json（権限）, budget.json（予算・枠）, models.json（ルーティング）
 docs/         設計文書とADR
 records/      作業記録・判断記録・未解決事項・監査ログのミラー
