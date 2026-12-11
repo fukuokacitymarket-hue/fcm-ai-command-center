@@ -34,7 +34,7 @@ PROMPT = """あなたはFCMオーナーのメール秘書です。メールの�
    - priority：高（今日中に人が動くべき）／中（数日以内）／低
 4. {draft_rule}
 5. 最後に、JSON配列だけを出力する（説明文は付けない）：
-[{{"thread_id": "…", "date": "YYYY-MM-DD", "from": "差出人の名前または組織名", "subject": "件名", "category": "…", "priority": "…", "summary": "40字以内の要約（次に何をすべきか）", "draft": true または false}}]
+[{{"thread_id": "…", "date": "YYYY-MM-DD", "from": "差出人の名前または組織名", "subject": "件名", "category": "…", "priority": "…", "summary": "40字以内の要約（次に何をすべきか）", "draft": true または false, "due": "オーナーに関係する期限・予定の日付 YYYY-MM-DD（返信期限、提出期限、イベント当日など。なければ空）"}}]
 
 summary に電話番号・住所・口座・カード番号・パスワード・認証コードは書かない。
 """
@@ -85,6 +85,7 @@ def parse_items(text):
                 "priority": d.get("priority") if d.get("priority") in PRIORITIES else "中",
                 "summary": redact(str(d.get("summary") or ""))[:120],
                 "draft": 1 if d.get("draft") is True else 0,
+                "due": str(d.get("due") or "")[:10] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(d.get("due") or "")[:10]) else "",
             })
         if items:
             return items
@@ -117,9 +118,9 @@ def triage(conn, cfg=None, live=None, actor="claude:mail", run_fn=None):
     added = 0
     for it in items:
         cur = conn.execute("INSERT OR IGNORE INTO mail_items(thread_id, date, sender, subject, category, priority, summary, "
-                           "draft, processed_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                           "draft, due, processed_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                            (it["thread_id"], it["date"], it["sender"], it["subject"], it["category"], it["priority"],
-                            it["summary"], it["draft"], now))
+                            it["summary"], it["draft"], it["due"], now))
         added += cur.rowcount
     summary = {"threads": len(items), "added": added, "drafts": sum(i["draft"] for i in items),
                "needs_reply": sum(1 for i in items if i["category"] == "要返信"),

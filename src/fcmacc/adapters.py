@@ -62,6 +62,34 @@ def claude_auth():
     return bool(st.get("loggedIn")) and "api" not in method.lower(), method
 
 
+def redact_output(text):
+    """Mask secrets in CLI output without breaking JSON.
+
+    Plain-text redaction would also hit numbers inside JSON (a long cost decimal
+    looks like a card number) and corrupt it. JSON documents and JSON lines are
+    redacted value by value; only string values are masked.
+    """
+    def walk(v):
+        if isinstance(v, str):
+            return redact(v)
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        return v
+    try:
+        return json.dumps(walk(json.loads(text)), ensure_ascii=False)
+    except ValueError:
+        pass
+    lines = text.splitlines()
+    if lines and all(l.strip().startswith(("{", "[")) for l in lines if l.strip()):
+        try:
+            return "\n".join(json.dumps(walk(json.loads(l)), ensure_ascii=False) if l.strip() else l for l in lines)
+        except ValueError:
+            pass
+    return redact(text)
+
+
 def _check(argv, policy):
     """Refuse forbidden flags. The prompt (last argv element) is text, not a flag, and is not checked."""
     flags = argv[:-1]
@@ -200,8 +228,9 @@ def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, li
                            env=child_env())
     except OSError as e:  # CLI not installed / not executable
         p = subprocess.CompletedProcess(argv, 127, "", "cannot start %s: %s" % (agent, e))
+    out = redact_output(p.stdout)
     res = {"returncode": p.returncode, "seconds": round(time.time() - t0, 1), "stderr": redact(p.stderr),
-           "stdout": redact(p.stdout), "stdout_tail": redact(p.stdout[-4000:]), "stderr_tail": redact(p.stderr[-2000:])}
+           "stdout": out, "stdout_tail": out[-4000:], "stderr_tail": redact(p.stderr[-2000:])}
     audit.log(conn, actor, "adapter.result", "%s exit=%d in %.0fs" % (agent, p.returncode, res["seconds"]),
               task_id=task_id, detail={"stderr_tail": res["stderr_tail"][-500:]})
     return res

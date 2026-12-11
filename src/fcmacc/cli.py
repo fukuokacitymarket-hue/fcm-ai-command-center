@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, breaker, curate, db, ingest, mail, mcp_server, memory, paths, receipts, report, router, schedule, statements, tasks,
+from . import (adapters, audit, breaker, curate, db, ingest, mail, mcp_server, memory, paths, receipts, report, router, schedule, secretary, statements, tasks,
                usage, watch, worker)
 
 
@@ -246,6 +246,16 @@ def cmd_agents(a, conn):
 
 
 def cmd_report(a, conn):
+    if a.brief:
+        kind = "evening" if a.evening else "morning"
+        if a.notify:
+            if kind == "morning":
+                report.write_and_notify(conn, notifier=lambda t, m: None, actor=a.actor or "scheduler")
+            path, used_ai = secretary.write_and_notify(conn, kind, actor=a.actor or "scheduler")
+            print(path, "ai" if used_ai else "plain")
+        else:
+            print(secretary.brief(conn, kind)[0])
+        return
     if a.notify:
         path, short = report.write_and_notify(conn, actor=a.actor or "scheduler")
         print(path, short)
@@ -362,6 +372,8 @@ def main(argv=None):
     x.add_argument("--account"); x.add_argument("--memo")
     x = sp.add_parser("report", help="morning report of the last 24 hours")
     x.add_argument("--notify", action="store_true", help="write data/reports/<date>.md and notify on macOS")
+    x.add_argument("--brief", action="store_true", help="AI-written secretary brief (docs/11)")
+    x.add_argument("--evening", action="store_true", help="evening brief instead of morning")
 
     g = sp.add_parser("ingest", help="import past AI conversations (docs/07)")
     g.add_argument("sub", choices=["catalog", "stats", "list", "extract", "summarize", "nightly"])

@@ -1,10 +1,10 @@
-# 現在地（2026-12-11 23:00 JST 時点）
+# 現在地（2026-12-11 23:30 JST 時点）
 
 - 作成：Claude Code（初期開発責任者）
 - 段階：**フェーズ2 実装済み（稼働確認中）／フェーズ3 着手**（最初の実務機能：レシート取り込み）
 
 ## 状況
-- 環境監査・消費分析・技術比較・初期設計・共通基盤 v0.1 が完了。テストは62件合格（スキップ1件）。
+- 環境監査・消費分析・技術比較・初期設計・共通基盤 v0.1 が完了。テストは65件合格（スキップ1件）。
 - **オーナーの包括委任（12/11）**：委任範囲の作業は確認せず進め、事後に報告する。課金・認証情報・第三者への送信・本番と既存FCMサイトの変更だけは止まる（`records/decision-log.md`）。
 - 定期実行が稼働中（launchd）：1時間ごとに枠を監視し、新しい警告だけをmacOS通知する。毎日3:30にDBをバックアップし、直後に自動で復元訓練をする。状態確認は `bin/fcmacc schedule status`、停止は `bin/fcmacc schedule uninstall`（`docs/06-operations.md`）。
 - 共有メモリMCPサーバー：`bin/fcmacc mcp`。Claude Codeは `.mcp.json` で登録済み。Codexにも登録済み（2026-12-11、オーナー承認。`codex mcp list` で enabled を確認。セッションからの実利用は未確認）。
@@ -13,6 +13,7 @@
 - **無人ワーカー（フェーズ2）**：`bin/fcmacc worker run`（`docs/08-autonomous-worker.md`）。毎日0:30・4:00に動き、7:30に朝の報告を通知する。タスクごとのworktreeで作業し、pushもマージもしない。回路遮断でCodexは12/13 01:47まで自動で止まっている。最初の実タスク #1（redact、ブランチ `task/1`）はClaudeが実装済みで、Codexのレビュー待ち（#17）。Geminiは導入・サインインまで済んだが、Googleが個人向け無料枠でのGemini CLIの提供を終えていたため無効（#19 終了）。導入されるまではワーカーが自動で除外する。ローカルLLMは無効のまま（#20、ディスク）。`bin/fcmacc agents` で状態を確認できる。
 - **レシート取り込み（フェーズ3）**：`data/receipts/inbox/` に画像を置くと、Mac内の文字認識→伏せ字化→AIの提案（haiku）まで自動で行う（launchd 30分ごと）。確定は人だけ（`--actor human:owner receipt confirm`）。月次CSVを出力（`docs/09-receipts.md`）。架空のレシートで実際の文字認識とAI提案が正しく動くことを確認済み。実際のレシートはまだ0件。銀行・カード明細CSVの取り込みとレシートとの突合も実装（`bin/fcmacc statement import <CSV> --account <名前>`。明細はAIに送らない）。
 - **メールの分類と返信の下書き（フェーズ3）**：毎日7:00・17:30（`docs/10-mail.md`）。Gmailコネクタを読み取り・下書き作成・共有メモリ検索だけに絞り、送信系はツールごと外した。12/11に実データで11スレッドを分類し、下書き1件を作成（送信なし。内容は確約せず【要確認】付きで適切）。
+- **朝夕の秘書要約（フェーズ3）**：7:30（朝）と18:00（夕方）にmacOS通知（`docs/11-secretary.md`）。材料は朝の報告とメールから抽出した期限・予定。12/11に実データで生成し、12/13のフリマの雨天対応・12/12のカード情報の修正期限などを正しく優先づけた。カレンダーは未接続（#21）。
 - Drive「AI共通開発室」への登録：**未同期**（ユーザー確認待ち）。
 - GitHub：非公開リポジトリ `fukuokacitymarket-hue/fcm-ai-command-center`。2026-12-11 夜からこのMacから直接 `git push` できる（#12 解決）。`bin/fcmacc` の実行権限もGitHubに反映済み。それまでの反映はClaudeのGitHubコネクタ経由で、元のローカル履歴はブランチ `archive/pre-connector-push`。GitHubアプリの権限：「Claude」の対象に本リポジトリを追加、「Claude Github MCP Connector」は本リポジトリ1件だけ。「ChatGPT Codex Connector」は元から全リポジトリで読み書き可能なので、Codexもこのリポジトリを使える。
 
@@ -20,7 +21,7 @@
 1. （人）レシートを `data/receipts/inbox/` に置いて試す（受付をiCloud Driveのフォルダにしたければ `config/receipts.json` の `inbox` を変える）。`bin/fcmacc task add` でタスクを積めば夜に処理される。朝の報告で結果を見て、合格ブランチをmainに取り込むか決める
 2. （Codex、12/13のリセット後）`handoff/codex-independent-audit.md` に沿って独立監査を行う
 3. （Codex）作業開始時にMCPの `handoff_current` が使えることを確かめる。レビュー対象に `watch.py`・`schedule.py`・`mcp_server.py`・`ingest.py` を加える
-4. （Claude）最初の数晩のワーカー・取り込み・朝の報告の結果を確認して直す。フェーズ3の続き：実際のレシート・明細CSVとメールの下書きの質を見て調整。次の候補は、予定（Googleカレンダー）を加えた朝夕の秘書要約と、FCMの募集・問い合わせ対応の定型化フェーズ2の実装項目は、無料で使える範囲では揃った（Gemini・ローカルLLMはオーナー判断待ち）
+4. （Claude）最初の数晩のワーカー・取り込み・朝の報告の結果を確認して直す。フェーズ3の続き：実際のレシート・明細CSVとメールの下書きの質を見て調整。次の候補は、FCMの募集・問い合わせ対応の定型化（よくある質問への下書きの質を、共有メモリの規定で上げる）フェーズ2の実装項目は、無料で使える範囲では揃った（Gemini・ローカルLLMはオーナー判断待ち）
 
 ## レビュー状況
 - 全成果物：Codexによる独立レビューは未実施（`handoff/codex-independent-audit.md` の項目6に無人実行・取り込みの監査を追加済み）

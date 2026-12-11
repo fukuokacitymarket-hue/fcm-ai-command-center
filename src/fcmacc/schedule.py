@@ -34,8 +34,11 @@ JOBS = {
     "mail": {"args": ["--actor", "claude:mail", "mail", "triage"],
              "StartCalendarInterval": [{"Hour": 7, "Minute": 0}, {"Hour": 17, "Minute": 30}]},
     # morning report to the owner (macOS notification + data/reports/<date>.md)
-    "report": {"args": ["--actor", "scheduler", "report", "--notify"],
+    "report": {"args": ["--actor", "scheduler", "report", "--notify", "--brief"],
                "StartCalendarInterval": {"Hour": 7, "Minute": 30}},
+    # evening secretary brief, after the 17:30 mail triage
+    "evening": {"args": ["--actor", "scheduler", "report", "--notify", "--brief", "--evening"],
+                "StartCalendarInterval": {"Hour": 18, "Minute": 0}},
 }
 
 

@@ -11,7 +11,8 @@
 | `local.fcmacc.worker` | 毎日 0:30・4:00 | 無人ワーカー：レビュー待ちの処理と、キューのL0/L1タスク最大3件（`docs/08-autonomous-worker.md`）。pushもマージもしない |
 | `local.fcmacc.receipts` | 30分ごと | レシートの受付フォルダを処理（空なら何もしない。`docs/09-receipts.md`） |
 | `local.fcmacc.mail` | 毎日 7:00・17:30 | メールの分類と返信の下書き（送信しない。`docs/10-mail.md`） |
-| `local.fcmacc.report` | 毎日 7:30 | 朝の報告（`data/reports/<日付>.md` とmacOS通知） |
+| `local.fcmacc.report` | 毎日 7:30 | 朝の報告（`data/reports/<日付>.md`）と朝の秘書要約（macOS通知、`docs/11-secretary.md`） |
+| `local.fcmacc.evening` | 毎日 18:00 | 夕方の秘書要約 |
 | `local.fcmacc.ingest` | 毎日 2:15 | 過去のAI会話の取り込み（目録・抽出・要約を最大40件。`docs/07-knowledge-import.md`）。Claude CLIが未ログインなら要約は止まる |
 
 ```

@@ -157,6 +157,18 @@ class TestAgents(unittest.TestCase):
             adapters.call_local("x", "m", "http://example.com/v1", 5)
 
 
+class TestRedactOutput(unittest.TestCase):
+    def test_json_numbers_survive_and_strings_are_masked(self):
+        raw = json.dumps({"total_cost_usd": 0.0123456789012345, "result": "key sk-ant-abcdefghijklmnopqrstuv"})
+        d = json.loads(adapters.redact_output(raw))
+        self.assertEqual(d["total_cost_usd"], 0.0123456789012345)
+        self.assertNotIn("sk-ant-abc", d["result"])
+        lines = adapters.redact_output('{"a": 1234567890123456}\n{"b": "password=hunter2"}')
+        self.assertIn("1234567890123456", lines)
+        self.assertNotIn("hunter2", lines)
+        self.assertNotIn("4111 1111", adapters.redact_output("plain card 4111 1111 1111 1111"))
+
+
 class TestCurate(unittest.TestCase):
     def test_replaced_entry_is_superseded_once(self):
         from fcmacc import curate

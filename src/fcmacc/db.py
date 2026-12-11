@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import paths
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -182,6 +182,7 @@ CREATE TABLE IF NOT EXISTS mail_items (
     priority    TEXT NOT NULL DEFAULT '',
     summary     TEXT NOT NULL DEFAULT '',
     draft       INTEGER NOT NULL DEFAULT 0,
+    due         TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done')),
     processed_at REAL NOT NULL
 );
@@ -212,8 +213,18 @@ def connect(db_path=None):
     return conn
 
 
+# Columns added after a table first shipped: (table, column, definition). Applied idempotently.
+ADDED_COLUMNS = [
+    ("mail_items", "due", "TEXT NOT NULL DEFAULT ''"),
+]
+
+
 def init(conn):
     conn.executescript(SCHEMA)
+    for table, col, ddl in ADDED_COLUMNS:
+        have = {r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)}
+        if col not in have:
+            conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, ddl))
     conn.execute(
         "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
