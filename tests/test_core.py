@@ -1,0 +1,149 @@
+"""Core tests. Run: python3 -m unittest discover -s tests"""
+
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+TMP = tempfile.mkdtemp(prefix="fcmacc-test-")
+os.environ["FCMACC_DATA"] = TMP
+os.environ["FCMACC_DB"] = os.path.join(TMP, "t.db")
+os.environ["FCMACC_BACKUPS"] = os.path.join(TMP, "bk")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from fcmacc import adapters, audit, db, memory, paths, router, tasks, usage  # noqa: E402
+from fcmacc.redact import redact  # noqa: E402
+
+paths.RECORDS_DIR = Path(TMP) / "records"  # keep test events out of the repo
+
+
+def fresh():
+    p = os.path.join(TMP, "t-%f.db" % time.time())
+    return db.open_db(p)
+
+
+class TestRedact(unittest.TestCase):
+    def test_masks_keys(self):
+        s = "key sk-ant-abcdefghijklmnopqrstuv and ghp_abcdefghijklmnopqrstuvwxyz123 password=hunter2 card 4111 1111 1111 1111"
+        r = redact(s)
+        for leak in ["sk-ant-abc", "ghp_abc", "hunter2", "4111 1111"]:
+            self.assertNotIn(leak, r)
+
+    def test_plain_text_unchanged(self):
+        self.assertEqual(redact("FCMサイトのレビュー"), "FCMサイトのレビュー")
+
+
+class TestAudit(unittest.TestCase):
+    def test_chain_and_append_only(self):
+        c = fresh()
+        audit.log(c, "a", "k", "one")
+        audit.log(c, "b", "k", "two token=sk-proj-aaaaaaaaaaaaaaaaaaaa")
+        ok, _ = audit.verify(c)
+        self.assertTrue(ok)
+        self.assertNotIn("sk-proj", audit.tail(c)[-1]["summary"])
+        with self.assertRaises(Exception):
+            c.execute("UPDATE events SET summary='x' WHERE id=1")
+        with self.assertRaises(Exception):
+            c.execute("DELETE FROM events")
+
+    def test_tamper_detected(self):
+        c = fresh()
+        audit.log(c, "a", "k", "one")
+        audit.log(c, "a", "k", "two")
+        c.execute("DROP TRIGGER events_no_update")
+        c.execute("UPDATE events SET summary='forged' WHERE id=1")
+        ok, msg = audit.verify(c)
+        self.assertFalse(ok)
+
+
+class TestTasks(unittest.TestCase):
+    def test_lifecycle_with_independent_review(self):
+        c = fresh()
+        t1 = tasks.add(c, "design", task_class="architecture")
+        t2 = tasks.add(c, "build", depends_on=[t1])
+        got = tasks.claim(c, "claude")
+        self.assertEqual(got["id"], t1)               # t2 blocked by dependency
+        self.assertIsNone(tasks.claim(c, "codex"))
+        with self.assertRaises(ValueError):
+            tasks.submit_for_review(c, t1, "claude", "r", "h", reviewer="claude")
+        tasks.submit_for_review(c, t1, "claude", "r", "h", reviewer="codex")
+        tasks.review(c, t1, "codex", accept=True)
+        self.assertEqual(tasks.get(c, t1)["status"], "done")
+        self.assertEqual(tasks.claim(c, "codex")["id"], t2)
+
+    def test_lease_expiry_requeues(self):
+        c = fresh()
+        t = tasks.add(c, "x")
+        tasks.claim(c, "w1", lease_seconds=-1)
+        self.assertEqual(tasks.requeue_expired(c), 1)
+        self.assertEqual(tasks.get(c, t)["status"], "queued")
+
+    def test_idempotency(self):
+        c = fresh()
+        a = tasks.add(c, "x", idempotency_key="k1")
+        b = tasks.add(c, "x", idempotency_key="k1")
+        self.assertEqual(a, b)
+
+    def test_only_humans_approve(self):
+        c = fresh()
+        t = tasks.add(c, "deploy", risk="L2")
+        ap = tasks.block_for_approval(c, t, "codex", "deploy production", "release")
+        with self.assertRaises(PermissionError):
+            tasks.decide_approval(c, ap, True, "claude")
+        tasks.decide_approval(c, ap, True, "human:owner")
+        self.assertEqual(tasks.get(c, t)["status"], "queued")
+
+
+class TestMemory(unittest.TestCase):
+    def test_japanese_search(self):
+        c = fresh()
+        memory.add(c, "レシート登録", "LINEで撮影したレシートを経理に登録する", kind="decision", source="test")
+        memory.add(c, "other", "unrelated")
+        self.assertEqual(len(memory.search(c, "レシート")), 1)
+        self.assertEqual(len(memory.search(c, "経理")), 1)   # 2 chars -> LIKE fallback
+
+
+class TestBackup(unittest.TestCase):
+    def test_backup_restore(self):
+        c = fresh()
+        tasks.add(c, "keep me")
+        f = db.backup(c, dest_dir=os.path.join(TMP, "bk"))
+        target = os.path.join(TMP, "restored.db")
+        r = db.restore(f, target)
+        self.assertEqual(r.execute("SELECT title FROM tasks").fetchone()[0], "keep me")
+
+
+class TestRouterAndPolicy(unittest.TestCase):
+    def test_route_and_quota(self):
+        r = router.choose("implementation", {"codex": 10})
+        self.assertEqual(r["agent"], "codex")
+        self.assertEqual(r["reviewer_agent"], "claude")
+        r = router.choose("implementation", {"codex": 97})
+        self.assertEqual(r["agent"], "claude")
+        self.assertNotEqual(r["reviewer_agent"], r["agent"])   # review stays independent after fallback
+        self.assertIn("review_note", r)                        # reviewer (codex) is over quota
+        r = router.choose("implementation", {"codex": 85})
+        self.assertIn("effort lowered", r.get("note", ""))
+
+    def test_forbidden_flags(self):
+        pol = adapters.load_policy()
+        with self.assertRaises(adapters.PolicyError):
+            adapters._check(["codex", "exec", "--sandbox", "danger-full-access", "x"], pol)
+
+    def test_dry_run_default(self):
+        c = fresh()
+        res = adapters.run(c, "codex", "hello", model="gpt-6-astra", effort="low")
+        self.assertTrue(res["dry_run"])
+
+    def test_budget_alerts(self):
+        b = usage.load_budget()
+        al = usage.evaluate({"used_percent": 100, "credits_balance": 92.2, "has_credits": True}, b, last_balance=17.9)
+        levels = [l for l, _ in al]
+        self.assertEqual(levels.count("critical"), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
