@@ -37,7 +37,14 @@ PROMPT = """あなたはFCMオーナーのメール秘書です。メールの�
 [{{"thread_id": "…", "date": "YYYY-MM-DD", "from": "差出人の名前または組織名", "subject": "件名", "category": "…", "priority": "…", "summary": "40字以内の要約（次に何をすべきか）", "draft": true または false, "due": "オーナーに関係する期限・予定の日付 YYYY-MM-DD（返信期限、提出期限、イベント当日など。なければ空）"}}]
 
 summary に電話番号・住所・口座・カード番号・パスワード・認証コードは書かない。
+
+## 未対応の確認
+次のスレッドは処理済みだが未対応として残っている：{open_ids}
+それぞれ get_thread で最新メッセージの送信者だけを確認し、送信者がFCM側（{own_addresses}）なら、オーナーが返信済みとみなす。
+上のJSON配列とは別に、最後に ```json ブロックで {{"closed": ["返信済みのthread_id", ...]}} を出力する（なければ空配列）。
 """
+OWN_ADDRESSES = ("fukuokacitymarket@gmail.com", "info@fukuokacitymarket.com")
+OPEN_CHECK_LIMIT = 30
 
 DRAFT_ON = ("category が「要返信」で、オーナーが返す内容が明確なものに限り、そのスレッドへの返信の下書きを create_draft で作る。"
             "出店者・来場者に伝える規定（雨天・中止・振替・キャンセル・返金・支払・搬入・駐車・出店枠・料金など）は、"
@@ -64,10 +71,26 @@ def check_toolset(cfg):
         raise adapters.PolicyError("mail allow-list contains mutating tools: %s" % bad)
 
 
-def build_prompt(cfg, done_ids):
+def build_prompt(cfg, done_ids, open_ids=()):
     return PROMPT.format(max_threads=cfg["max_threads"], query=cfg["query"],
                          done_ids=", ".join(done_ids[-200:]) or "なし", categories="／".join(CATEGORIES),
-                         draft_rule=DRAFT_ON if cfg.get("create_drafts") else DRAFT_OFF)
+                         draft_rule=DRAFT_ON if cfg.get("create_drafts") else DRAFT_OFF,
+                         open_ids=", ".join(list(open_ids)[:OPEN_CHECK_LIMIT]) or "なし",
+                         own_addresses="、".join(cfg.get("own_addresses") or OWN_ADDRESSES))
+
+
+def parse_closed(text):
+    """Thread ids the agent found already answered by FCM: the {"closed": [...]} object, if any."""
+    dec = json.JSONDecoder()
+    for m in re.finditer(r"\{\s*\"closed\"", text or ""):
+        try:
+            data, _ = dec.raw_decode(text, m.start())
+        except ValueError:
+            continue
+        ids = data.get("closed") if isinstance(data, dict) else None
+        if isinstance(ids, list):
+            return [str(x)[:64] for x in ids if isinstance(x, (str, int))]
+    return []
 
 
 def parse_items(text):
@@ -102,7 +125,9 @@ def triage(conn, cfg=None, live=None, actor="claude:mail", run_fn=None):
     check_toolset(cfg)
     live = cfg.get("live_allowed", False) if live is None else live
     done = [r[0] for r in conn.execute("SELECT thread_id FROM mail_items ORDER BY id")]
-    if live and cfg.get("create_drafts"):
+    open_ids = [r[0] for r in conn.execute("SELECT thread_id FROM mail_items WHERE status='open' "
+                                           "ORDER BY id DESC LIMIT ?", (OPEN_CHECK_LIMIT,))]
+    if live and cfg.get("create_drafts") and run_fn is None:  # real runs only: tests never touch the network
         try:  # keep the official-site rule book fresh before drafting; a failure only means an older copy
             sitekb.refresh_if_stale(conn, actor=actor)
         except Exception as e:  # noqa: BLE001
@@ -113,7 +138,7 @@ def triage(conn, cfg=None, live=None, actor="claude:mail", run_fn=None):
              "--allowedTools", ",".join(cfg["allowed_tools"]),
              "--disallowedTools", ",".join(cfg["disallowed_tools"])]
     run_fn = run_fn or adapters.run
-    res = run_fn(conn, "claude", build_prompt(cfg, done), model=cfg["model"], effort=cfg["effort"], live=live,
+    res = run_fn(conn, "claude", build_prompt(cfg, done, open_ids), model=cfg["model"], effort=cfg["effort"], live=live,
                  actor=actor, cwd=tempfile.gettempdir(), timeout=1800, extra_args=extra)
     if not live:
         return {"dry_run": True, "argv": res.get("argv")}
@@ -132,9 +157,13 @@ def triage(conn, cfg=None, live=None, actor="claude:mail", run_fn=None):
                            (it["thread_id"], it["date"], it["sender"], it["subject"], it["category"], it["priority"],
                             it["summary"], it["draft"], it["due"], now))
         added += cur.rowcount
-    summary = {"threads": len(items), "added": added, "drafts": sum(i["draft"] for i in items),
+    closed = 0
+    for tid in set(parse_closed(out.get("result", ""))) & set(open_ids):   # unknown ids are ignored
+        closed += conn.execute("UPDATE mail_items SET status='done' WHERE thread_id=? AND status='open'",
+                               (tid,)).rowcount
+    summary = {"threads": len(items), "added": added, "closed": closed, "drafts": sum(i["draft"] for i in items),
                "needs_reply": sum(1 for i in items if i["category"] == "要返信"),
                "denied_tools": [d.get("tool_name") for d in out.get("permission_denials") or []]}
-    audit.log(conn, actor, "mail.triage", "mail: %d threads, %d drafts, %d need reply"
-              % (summary["threads"], summary["drafts"], summary["needs_reply"]), detail=summary)
+    audit.log(conn, actor, "mail.triage", "mail: %d threads, %d drafts, %d need reply, %d closed as answered"
+              % (summary["threads"], summary["drafts"], summary["needs_reply"], closed), detail=summary)
     return summary

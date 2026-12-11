@@ -78,5 +78,21 @@ class TestSiteKB(unittest.TestCase):
         self.assertEqual(out[0]["url"], "https://example.test/faq/")
 
 
+    def test_changes_are_recorded_after_the_first_import_and_reported(self):
+        from fcmacc import report
+        self.refresh()
+        self.assertEqual(sitekb.recent_changes(self.conn), [])                 # first import is not news
+        self.pages["https://example.test/faq/"] = FAQ.replace("1回限り", "2回まで")
+        del self.pages["https://example.test/events/a/"]
+        self.pages["https://example.test/"] = TOP.replace('<a href="/events/a/">A</a>', '<a href="/new/">N</a>')
+        self.pages["https://example.test/new/"] = "<html><head><title>新ページ</title></head><body><main>x</main></body></html>"
+        self.refresh()
+        got = {(c["change"], c["url"].rsplit("/", 2)[-2]) for c in sitekb.recent_changes(self.conn)}
+        self.assertTrue({("changed", "faq"), ("added", "new"), ("removed", "a")} <= got)
+        text, _ = report.daily(self.conn)
+        self.assertIn("## 公式サイトの更新", text)
+        self.assertIn("[更新] FAQ", text)
+        self.assertIn("[削除]", text)
+
 if __name__ == "__main__":
     unittest.main()
