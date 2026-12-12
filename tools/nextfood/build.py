@@ -156,9 +156,13 @@ def svg_source(ev, tpl, keys, png_out, svg_out):
         fit = v.get("fit", "cover")
         par = "xMidYMid slice" if fit == "cover" else "xMidYMid meet"
         pad = v.get("pad", 0)
+        src = vendor_src(ev, key)
+        iw, ih = map(int, imgtool("info", src).split())
+        cx, cy, cw, ch = v.get("crop") or [0, 0, iw, ih]
+        # 入れ子の svg の viewBox で切り出し範囲を表す（画像そのものは無加工のまま参照）
         parts.append(f'<g id="{escape(v["name"])}"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{v.get("bg", "#ffffff")}"/>'
-                     f'<image x="{x + pad}" y="{y + pad}" width="{w - 2 * pad}" height="{h - 2 * pad}" preserveAspectRatio="{par}" '
-                     f'xlink:href="{escape(rel(vendor_src(ev, key)))}"/></g>')
+                     f'<svg x="{x + pad}" y="{y + pad}" width="{w - 2 * pad}" height="{h - 2 * pad}" viewBox="{cx} {cy} {cw} {ch}" preserveAspectRatio="{par}">'
+                     f'<image x="0" y="0" width="{iw}" height="{ih}" xlink:href="{escape(rel(src))}"/></svg></g>')
     parts.append("</svg>")
     svg_out.write_text("\n".join(parts))
 
