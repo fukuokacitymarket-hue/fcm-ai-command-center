@@ -645,7 +645,11 @@ def run(conn, live=None, max_tasks=None, actor="worker", now=None):
             try:
                 res = execute(conn, t, cfg, quota, actor)
             except Exception as e:  # keep the loop alive; the task records the error
-                tasks.fail(conn, t["id"], actor, "worker error: %s" % e)
+                try:
+                    tasks.fail(conn, t["id"], actor, "worker error: %s" % e)
+                except ValueError:  # #41: already moved on (e.g. blocked for approval, released): keep that state
+                    audit.log(conn, actor, "worker.exec_error", "task #%d: %s" % (t["id"], str(e)[:300]),
+                              task_id=t["id"])
                 res = "failed"
             out["steps"].append({"task": t["id"], "result": res})
             _states, quota = fresh_quota()

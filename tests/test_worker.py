@@ -119,6 +119,22 @@ class TestBreaker(Base):
         self.assertEqual(reviews[1], "waiting")
         self.assertEqual(sum(1 for c in self.calls if c[1] == "review"), 1)
 
+    def test_error_after_the_task_was_set_aside_keeps_its_state(self):        # #41 (review)
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        saved = worker.commit_all
+
+        def boom(path, message):
+            tasks.block_for_approval(self.conn, tid, "worker", "x", "y")   # set aside, then an error
+            raise RuntimeError("boom")
+        worker.commit_all = boom
+        try:
+            out = worker.run(self.conn, live=True, max_tasks=1)
+        finally:
+            worker.commit_all = saved
+        self.assertEqual([s["result"] for s in out["steps"] if "result" in s], ["failed"])
+        self.assertEqual(tasks.get(self.conn, tid)["status"], "blocked_approval")
+
     def test_one_review_does_not_stop_the_others(self):                       # #36
         a = tasks.add(self.conn, "一つ目", "")
         b = tasks.add(self.conn, "二つ目", "")
