@@ -242,6 +242,31 @@ def block_for_approval(conn, task_id, actor, action, reason):
     return cur.lastrowid
 
 
+def resume(conn, task_id, actor, reason=""):
+    """Put a task set aside with a BLOCKED marker back in the queue (#24).
+
+    Such a task has no approval request, so `approval approve` cannot bring it back. A task that does
+    wait on a pending approval is refused here: that decision belongs to a human, through the approval.
+    L2 tasks come back only for a human actor.
+    """
+    t = get(conn, task_id)
+    if not t:
+        raise ValueError("task #%s does not exist" % task_id)
+    if t["status"] != "blocked_approval":
+        raise ValueError("task #%d is not set aside (%s)" % (task_id, t["status"]))
+    pending = conn.execute("SELECT id FROM approvals WHERE task_id=? AND status='pending' ORDER BY id",
+                           (task_id,)).fetchall()
+    if pending:
+        raise ValueError("task #%d waits for approval #%d: a human decides it with `approval approve %d`"
+                         % (task_id, pending[0]["id"], pending[0]["id"]))
+    if t["risk"] == "L2" and not actor.startswith("human:"):
+        raise PermissionError("L2 tasks are resumed by a human (docs/05)")
+    conn.execute("UPDATE tasks SET status='queued', claimed_by=NULL, owner_session_id=NULL, lease_until=NULL, "
+                 "updated_at=? WHERE id=? AND status='blocked_approval'", (time.time(), task_id))
+    audit.log(conn, actor, "task.resume", "task #%d back in the queue: %s" % (task_id, reason or "理由の記載なし"),
+              task_id=task_id)
+
+
 def decide_approval(conn, approval_id, approve, human):
     if not human.startswith("human:"):
         raise PermissionError("only a human (actor 'human:<name>') may decide approvals")

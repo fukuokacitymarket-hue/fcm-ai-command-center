@@ -294,6 +294,32 @@ class TestMechanics(AutopilotCase):
         self.assertIsNone(self.hook(msg="BLOCKED: #%d 無理" % b))         # all set aside: not "complete"
         self.assertIn("set aside", self.events("autopilot.goal_cleared")[-1])
 
+    def test_a_task_set_aside_with_blocked_can_be_resumed(self):
+        a = tasks.add(self.conn, "作業A", "")
+        autopilot.set_goal(self.conn, "g", [a], MAIN)
+        self.hook(msg="BLOCKED: #%d 設定の差し替え待ち" % a)
+        self.assertEqual(tasks.get(self.conn, a)["status"], "blocked_approval")
+        tasks.resume(self.conn, a, "claude:session", "設定が入った")
+        t = tasks.get(self.conn, a)
+        self.assertEqual((t["status"], t["owner_session_id"]), ("queued", None))
+        self.assertIn("設定が入った", self.events("task.resume")[-1])
+        with self.assertRaises(ValueError):                              # only a task that is set aside
+            tasks.resume(self.conn, a, "claude:session")
+
+    def test_resume_leaves_pending_approvals_and_l2_to_a_human(self):
+        a = tasks.add(self.conn, "送信", "")
+        aid = tasks.block_for_approval(self.conn, a, "claude", "send", "外部送信")
+        with self.assertRaises(ValueError) as cm:
+            tasks.resume(self.conn, a, "claude:session")
+        self.assertIn("approval approve %d" % aid, str(cm.exception))
+        self.assertEqual(tasks.get(self.conn, a)["status"], "blocked_approval")
+        b = tasks.add(self.conn, "本番", "", risk="L2")
+        self.conn.execute("UPDATE tasks SET status='blocked_approval' WHERE id=?", (b,))
+        with self.assertRaises(PermissionError):
+            tasks.resume(self.conn, b, "claude:session")
+        tasks.resume(self.conn, b, "human:owner")
+        self.assertEqual(tasks.get(self.conn, b)["status"], "queued")
+
     def test_session_and_daily_caps(self):
         a = tasks.add(self.conn, "作業A", "")
         autopilot.set_goal(self.conn, "A", [a], MAIN)

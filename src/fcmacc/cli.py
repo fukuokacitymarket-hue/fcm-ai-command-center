@@ -27,7 +27,8 @@ def cmd_init(a, conn):
 
 
 START_HINTS = {
-    "blocked_approval": " Waiting for a human decision: bin/fcmacc approval list",
+    "blocked_approval": " Waiting for a human decision (bin/fcmacc approval list), or set aside with BLOCKED:"
+                        " `task resume <id>` once the reason is gone",
     "review": " Waiting for the cross-vendor review (docs/08).",
     "done": " Already done.",
     "failed": " Failed after its retries; add a new task if it is still needed.",
@@ -72,6 +73,13 @@ def cmd_task(a, conn):
         print("work in %s (branch %s)" % (path, branch))
     elif a.sub == "progress":
         tasks.set_progress(conn, a.id, a.text, _actor(a))
+    elif a.sub == "resume":
+        try:
+            tasks.resume(conn, a.id, _actor(a), a.reason or "")
+        except (ValueError, PermissionError) as e:
+            print("NOT RESUMED: %s." % e)
+            raise SystemExit(3)
+        print("task #%d queued again" % a.id)
     elif a.sub == "merge":
         t = tasks.get(conn, a.id)
         res = worker.merge_one(conn, t, worker.load_config(), _actor(a))
@@ -501,6 +509,8 @@ def main(argv=None):
     x.add_argument("id", type=int); x.add_argument("--summary"); x.add_argument("--session")
     x = ts.add_parser("progress", help="record where the task stands (kept for whoever takes it over)")
     x.add_argument("id", type=int); x.add_argument("text")
+    x = ts.add_parser("resume", help="put a task set aside with BLOCKED back in the queue (no pending approval)")
+    x.add_argument("id", type=int); x.add_argument("--reason")
     x = ts.add_parser("merge", help="merge a reviewed task into main (tests, conflict handling, push)")
     x.add_argument("id", type=int)
     x = sp.add_parser("goal", help="goals (docs/14): set/clear/status = this session's goal; project = the project goal")
