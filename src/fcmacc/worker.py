@@ -407,10 +407,17 @@ def _rebase_records_only(target, dirty):
 # ------------------------------------------------------------------ prompts
 
 def looks_l2(text):
-    """L2 keywords present as whole words (policy l2_action_keywords). Conservative on purpose."""
-    low = (text or "").lower()
-    return [k for k in adapters.load_policy()["l2_action_keywords"]
-            if re.search(r"(?<![a-z])%s(?![a-z])" % re.escape(k), low)]
+    """L2 keywords in a task's text (policy l2_action_keywords, l2_action_keywords_ja). Conservative on purpose.
+
+    English keywords match as whole words. Japanese ones (#42) match as substrings, since Japanese has no
+    spaces between words; full-width letters are folded first (ＡＰＩキー -> APIキー)."""
+    import unicodedata
+    low = unicodedata.normalize("NFKC", text or "").lower()
+    policy = adapters.load_policy()
+    hits = [k for k in policy["l2_action_keywords"] if re.search(r"(?<![a-z])%s(?![a-z])" % re.escape(k), low)]
+    hits += [k for k in policy.get("l2_action_keywords_ja", [])
+             if unicodedata.normalize("NFKC", k).lower() in low]
+    return hits
 
 
 def exec_prompt(t, branch):

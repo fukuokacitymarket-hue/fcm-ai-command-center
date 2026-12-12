@@ -10,7 +10,7 @@
    - 結果は JSON `{"accept", "notes"}` で返させます。
    - 合格なら `done`。不合格なら指摘を付けてキューに戻し、次の試行の指示文に指摘を含めます。
 3. **実行**：`config/worker.json` の `risks`（既定 L0・L1）に当てはまるタスクだけを取ります。L2は取りません。取ったタスクは次の順で処理します。
-   - 本文にL2の操作（`config/policy.json` の `l2_action_keywords`。単語単位で照合）があれば、実行せずに承認待ちへ回します。
+   - 本文にL2の操作（`config/policy.json` の `l2_action_keywords` は単語単位、`l2_action_keywords_ja` は文字列の一部として照合。#42。否定の文脈「有料クレジットを使わない」でも当たる、安全側の判定）があれば、実行せずに承認待ちへ回します。
    - ルーター（`config/models.json`）で担当AIを選びます。遮断中のAIは使用率100%として扱うので選ばれません。
    - タスクごとに git worktree を作ります（`data/worktrees/task-<番号>`、ブランチ `task/<番号>`、mainから分岐）。
    - AIを実行します。

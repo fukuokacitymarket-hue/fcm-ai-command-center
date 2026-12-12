@@ -635,6 +635,15 @@ class TestAutoMerge(Base):
         self.assertEqual(tasks.get(self.conn, b)["status"], "queued")
         self.assertEqual(self.calls, [])
 
+    def test_l2_words_in_japanese_and_fewer_false_hits(self):                   # #42
+        for text in ["Instagram に投稿する", "有料プランに切り替える", "振込の明細を作る", "ＡＰＩキーを設定ファイルに書く",
+                     "古いログをファイル削除する", "本番環境の設定を変える", "メールを送る機能を動かす"]:
+            self.assertTrue(worker.looks_l2(text), text)
+        for text in ["token_count の集計を直す", "POST request のテストを足す", "file permission のチェックを足す",
+                     "credit の表示を整える", "テストを足す", "朝の報告の英語を日本語にする", "引数エラーの本文"]:
+            self.assertEqual(worker.looks_l2(text), [], text)
+        self.assertEqual(worker.looks_l2("Send Email to the owner"), ["send email"])
+
     def test_needs_approval_marker_blocks(self):
         tid = tasks.add(self.conn, "設定の確認", "")
         self.fake(exec_text="調べた。\nNEEDS_APPROVAL: 既存サイトの設定変更が必要")
