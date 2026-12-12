@@ -74,11 +74,16 @@ def commit_all(path, message):
 
 
 def branch_diff(path, cfg):
+    """(stat, diff, full_length). The diff is cut at DIFF_CHARS; full_length > DIFF_CHARS means it was cut."""
     stat = _git(["diff", "--stat", "%s...HEAD" % base_branch(cfg)], path)
     diff = _git(["diff", "%s...HEAD" % base_branch(cfg)], path)
-    if len(diff) > DIFF_CHARS:
+    full = len(diff)
+    if full > DIFF_CHARS:
         diff = diff[:DIFF_CHARS] + "\n...（差分が長いため %d 文字で打ち切り）\n" % DIFF_CHARS
-    return stat, diff
+    return stat, diff, full
+
+
+TOO_LARGE_MARK = "差分が長く自動レビューでは合格にしない"
 
 
 # ------------------------------------------------------------------ auto-merge (L1, docs/05)
@@ -527,8 +532,7 @@ def call_agent(conn, route, prompt, cwd, task_id, cfg, write, actor):
         os.unlink(out_file)
     failure = None
     if res["returncode"] != 0 or not text.strip():
-        failure = breaker.classify_failure((res.get("stdout") or "")[-4000:] + (res.get("stderr") or "")[-4000:]) \
-            or "error"
+        failure = breaker.classify_result(res) or "error"
     return text, failure, res
 
 
@@ -581,7 +585,17 @@ def review_one(conn, t, cfg, quota, actor):
     if step is None:    # #36: a reviewer without a CLI (muse: answers come in with `review import`)
         return "external"
     path, _branch = ensure_worktree(t["id"], cfg)
-    stat, diff = branch_diff(path, cfg)
+    stat, diff, full = branch_diff(path, cfg)
+    if full > DIFF_CHARS:
+        # #43: a reviewer that saw only part of the change must not pass it. No AI call (it could only judge
+        # a part); the task waits in review for a full review: `review packet` (Muse) or a person.
+        if TOO_LARGE_MARK not in (t["merge_note"] or ""):
+            note = "%s（%d 文字、上限 %d）。`review packet --tasks %d` で全体をレビューに出す" % (
+                TOO_LARGE_MARK, full, DIFF_CHARS, t["id"])
+            conn.execute("UPDATE tasks SET merge_note=? WHERE id=?", (note, t["id"]))
+            audit.log(conn, actor, "task.review_too_large", "review of #%d: diff of %d chars exceeds %d, left for a "
+                      "full review" % (t["id"], full, DIFF_CHARS), task_id=t["id"])
+        return "too-large"
     text, failure, _res = call_agent(conn, dict(step), review_prompt(t, stat, diff), path, t["id"], cfg, False, actor)
     if failure:
         if failure in ("quota", "auth"):

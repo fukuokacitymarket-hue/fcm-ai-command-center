@@ -135,6 +135,28 @@ class TestBreaker(Base):
         self.assertEqual([s["result"] for s in out["steps"] if "result" in s], ["failed"])
         self.assertEqual(tasks.get(self.conn, tid)["status"], "blocked_approval")
 
+    def test_a_diff_cut_for_the_reviewer_is_not_passed_automatically(self):   # #43
+        tid = tasks.add(self.conn, "大きな変更", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)                       # exec -> review
+        saved = worker.DIFF_CHARS
+        worker.DIFF_CHARS = 5
+        try:
+            out = worker.run(self.conn, live=True, max_tasks=1)
+            out2 = worker.run(self.conn, live=True, max_tasks=1)
+        finally:
+            worker.DIFF_CHARS = saved
+        self.assertEqual([s["review"] for s in out["steps"] + out2["steps"] if "review" in s], ["too-large"] * 2)
+        self.assertNotIn("review", [c[1] for c in self.calls])              # no AI saw a partial diff
+        t = tasks.get(self.conn, tid)
+        self.assertEqual(t["status"], "review")
+        self.assertIn(worker.TOO_LARGE_MARK, t["merge_note"])
+        self.assertEqual(len([e for e in self.conn.execute(
+            "SELECT id FROM events WHERE kind='task.review_too_large'")]), 1)   # logged once, not every night
+        self.assertIn(worker.TOO_LARGE_MARK, report.daily(self.conn)[0])
+        self.assertEqual([s["review"] for s in worker.run(self.conn, live=True, max_tasks=1)["steps"]
+                          if "review" in s], ["accepted"])                  # small enough again: reviewed as usual
+
     def test_one_review_does_not_stop_the_others(self):                       # #36
         a = tasks.add(self.conn, "一つ目", "")
         b = tasks.add(self.conn, "二つ目", "")
@@ -176,6 +198,58 @@ class TestBreaker(Base):
         self.assertEqual(breaker.classify_failure("Not logged in · Please run /login"), "auth")
         self.assertEqual(breaker.classify_failure("Please set an Auth method in your settings.json"), "auth")
         self.assertIsNone(breaker.classify_failure("SyntaxError"))
+
+    def test_classify_reads_the_structured_result_first(self):                # #46
+        c = breaker.classify_result
+        j = lambda d: json.dumps(d)
+        # the agent's own answer talks about quota / 401: not a quota or auth failure
+        self.assertIsNone(c({"stdout": j({"is_error": False, "result": "quota の計算と 401 の扱いを直した"}),
+                             "stderr": ""}))
+        self.assertIsNone(c({"stdout": "\n".join([j({"type": "item.completed", "item": {
+            "type": "agent_message", "text": "rate limit handling and 429 retry added"}}),
+            j({"type": "turn.failed", "error": {"message": "sandbox denied write"}})]), "stderr": ""}))
+        # real failures, from the error fields
+        self.assertEqual(c({"stdout": j({"is_error": True, "result": "Claude AI usage limit reached|1797000000"}),
+                            "stderr": ""}), "quota")
+        self.assertEqual(c({"stdout": j({"is_error": True, "subtype": "error_during_execution",
+                                         "api_error_status": 401, "result": "x"}), "stderr": ""}), "auth")
+        self.assertEqual(c({"stdout": j({"error": {"code": 429, "message": "Resource exhausted"}}),
+                            "stderr": ""}), "quota")                         # gemini
+        self.assertEqual(c({"stdout": j({"type": "error", "message": "You've hit your usage limit"}),
+                            "stderr": ""}), "quota")                         # codex --json event
+        self.assertEqual(c({"stdout": j({"is_error": False, "result": "done"}),
+                            "stderr": "Not logged in · Please run /login"}), "auth")   # stderr still counts
+        # unstructured output: text matching as before (last resort)
+        self.assertEqual(c({"stdout": "Claude usage limit reached", "stderr": ""}), "quota")
+        self.assertIsNone(c({"stdout": "Traceback ... KeyError", "stderr": ""}))
+
+    def test_tasks_waiting_forever_on_prerequisites_are_reported(self):      # #46
+        a = tasks.add(self.conn, "前提A")
+        b = tasks.add(self.conn, "Aを待つ", depends_on=[a])
+        c2 = tasks.add(self.conn, "Bを待つ", depends_on=[b])
+        d = tasks.add(self.conn, "無い番号を待つ", depends_on=[9999])
+        e = tasks.add(self.conn, "普通に待つ", depends_on=[tasks.add(self.conn, "まだ待ち行列")])
+        self.conn.execute("UPDATE tasks SET status='failed' WHERE id=?", (a,))
+        stuck = {s["id"]: why for s, why in tasks.stuck_on_deps(self.conn)}
+        self.assertEqual(set(stuck), {b, c2, d})
+        self.assertIn("失敗", stuck[b][0])
+        self.assertIn("前提待ち", stuck[c2][0])
+        self.assertIn("存在しない", stuck[d][0])
+        self.assertNotIn(e, stuck)
+        text = report.daily(self.conn)[0]
+        self.assertIn("前提が終わらないため待ち続けている", text)
+        self.assertIn("#%d Aを待つ" % b, text)
+        self.conn.execute("UPDATE tasks SET status='cancelled' WHERE id=?", (a,))
+        self.assertIn("取消", dict((s["id"], w) for s, w in tasks.stuck_on_deps(self.conn))[b][0])
+        x = tasks.add(self.conn, "循環X")
+        y = tasks.add(self.conn, "循環Y", depends_on=[x])
+        z = tasks.add(self.conn, "Yを待つ", depends_on=[y])
+        self.conn.execute("UPDATE tasks SET depends_on=? WHERE id=?", (json.dumps([y]), x))
+        stuck = dict((s["id"], w) for s, w in tasks.stuck_on_deps(self.conn))
+        self.assertEqual(stuck[x], ["前提が循環している"])
+        self.assertEqual(stuck[y], ["前提が循環している"])
+        self.assertIn(z, stuck)
+        self.assertNotIn(e, stuck)
 
 
 class TestWorker(Base):

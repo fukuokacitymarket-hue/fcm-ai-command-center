@@ -72,6 +72,53 @@ def _deps_done(conn, depends_on):
     return conn.execute(q, ids).fetchone()[0] == len(ids)
 
 
+DEAD_ENDS = ("failed", "cancelled")
+
+
+def stuck_on_deps(conn):
+    """[(task row, reasons)] for queued tasks whose prerequisites can never finish (#46): a prerequisite
+    failed, was cancelled, does not exist, or is itself stuck that way. Such a task waits forever."""
+    rows = {r["id"]: r for r in conn.execute("SELECT id, title, status, depends_on FROM tasks")}
+    stuck = {i: ["前提が循環している"] for i, r in rows.items()   # A waits for B, B waits for A (directly or not)
+             if r["status"] == "queued" and _in_cycle(rows, i)}
+    changed = True
+    while changed:
+        changed = False
+        for r in rows.values():
+            if r["status"] != "queued" or r["id"] in stuck:
+                continue
+            reasons = []
+            for d in json.loads(r["depends_on"] or "[]"):
+                dep = rows.get(d)
+                if dep is None:
+                    reasons.append("#%s は存在しない" % d)
+                elif dep["status"] in DEAD_ENDS:
+                    reasons.append("#%d は%s" % (d, {"failed": "失敗", "cancelled": "取消"}[dep["status"]]))
+                elif d in stuck:
+                    reasons.append("#%d も前提待ちで止まっている" % d)
+            if reasons:
+                stuck[r["id"]] = reasons
+                changed = True
+    return [(rows[i], stuck[i]) for i in sorted(stuck)]
+
+
+def _in_cycle(rows, start):
+    """True when following not-done prerequisites from start leads back to start."""
+    seen, todo = set(), [start]
+    while todo:
+        cur = rows.get(todo.pop())
+        if cur is None:
+            continue
+        for d in json.loads(cur["depends_on"] or "[]"):
+            if d == start:
+                return True
+            dep = rows.get(d)
+            if dep is not None and dep["status"] != "done" and d not in seen:
+                seen.add(d)
+                todo.append(d)
+    return False
+
+
 def claim(conn, worker, task_classes=None, lease_seconds=LEASE_SECONDS, risks=None):
     """Atomically lease the highest-priority runnable task. Returns row or None.
     risks: the risk levels to hand out; L2 only when the caller names it (#41)."""

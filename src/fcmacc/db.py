@@ -243,10 +243,39 @@ CREATE TABLE IF NOT EXISTS approvals (
 """
 
 
+SIDE_FILES = ("-wal", "-shm", "-journal")
+
+
+def owner_only(path):
+    """#44: the DB holds memory, conversation summaries and the audit log: readable by its owner only.
+    SQLite creates -wal/-shm/-journal with the DB file's mode, so the DB is made 0600 before it is opened;
+    side files that already exist are fixed too. Best effort (a file owned by someone else is left)."""
+    path = Path(path)
+    if not path.exists():
+        os.close(os.open(str(path), os.O_CREAT | os.O_WRONLY, 0o600))
+    for f in [path] + [Path(str(path) + s) for s in SIDE_FILES]:
+        try:
+            if f.exists() and f.stat().st_mode & 0o077:
+                os.chmod(f, 0o600)
+        except OSError:
+            pass
+
+
+class Connection(sqlite3.Connection):
+    """sqlite3.Connection that can carry attributes (restore() sets .kept)."""
+
+
 def connect(db_path=None):
     path = Path(db_path) if db_path else paths.DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=30, isolation_level=None)
+    if not db_path:                            # the live data folder (DB, backups, reports): owner only (#44)
+        try:
+            if path.parent.stat().st_mode & 0o077:
+                os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
+    owner_only(path)
+    conn = sqlite3.connect(str(path), timeout=30, isolation_level=None, factory=Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=30000")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -313,13 +342,34 @@ def backup(conn, dest_dir=None, keep=14):
     return dest
 
 
-def restore(src, db_path=None):
-    """Restore a backup file into the live DB path (caller must stop workers)."""
+def restore(src, db_path=None, keep_dir=None):
+    """Restore a backup file into the live DB path (caller must stop workers).
+
+    #44: a DB that already has content is first copied aside (prerestore-fcmacc-<time>.db in keep_dir, the
+    backup folder by default; a name the daily backup rotation and the drill do not pick up), so a restore of
+    the wrong file can be undone. Returns the open restored DB; its .kept attribute names the copy, or None."""
+    path = Path(db_path) if db_path else paths.DB_PATH
+    kept = None
+    if path.exists() and path.stat().st_size > 0:
+        keep_dir = Path(keep_dir) if keep_dir else paths.BACKUP_DIR
+        keep_dir.mkdir(parents=True, exist_ok=True)
+        kept = keep_dir / time.strftime("prerestore-fcmacc-%Y%m%d-%H%M%S.db")
+        owner_only(kept)                       # created 0600 before anything is written into it
+        cur = connect(path)
+        out = sqlite3.connect(str(kept))
+        with out:
+            cur.backup(out)
+        out.execute("PRAGMA journal_mode=DELETE")
+        out.close()
+        cur.close()
+        os.chmod(kept, 0o600)
     src_conn = sqlite3.connect(str(src))
     dst = connect(db_path)
     with dst:
         src_conn.backup(dst)
     src_conn.close()
+    owner_only(path)
+    dst.kept = kept
     return dst
 
 

@@ -224,8 +224,9 @@ def cmd_memory(a, conn):
         print("記憶 #%s を追加しました" % memory.add(conn, a.title, a.body, a.kind, a.source or "", _actor(a), a.confidence))
     else:
         for r in memory.search(conn, a.query, a.limit):
-            print("#%d [%s/%s] %s — %s (src: %s, %s)" % (r["id"], r["kind"], r["confidence"], r["title"],
-                                                     r["body"][:160].replace("\n", " "), r["source"], r["observed_at"]))
+            print("#%d [%s/%s]%s %s — %s (src: %s, %s)" % (
+                r["id"], r["kind"], r["confidence"], "【未検証の抽出】" if memory.is_extracted(conn, r) else "",
+                r["title"], r["body"][:160].replace("\n", " "), r["source"], r["observed_at"]))
 
 
 def _ref(s):
@@ -516,8 +517,17 @@ def cmd_backup(a, conn):
         print(json.dumps({"ok": ok, **d}, ensure_ascii=False, indent=1))
         sys.exit(0 if ok else 1)
     elif a.sub == "restore":
-        db.restore(a.file)
+        if not _actor(a).startswith("human:"):         # #44: replacing the live DB is a person's decision
+            print("復元できません：DB の復元は人が行います（--actor human:<名前>）")
+            raise SystemExit(3)
+        r = db.restore(a.file)
+        ok, msg = audit.verify(r)
+        # #44: the restore itself is recorded in the restored DB (the replaced one is kept aside)
+        audit.log(r, _actor(a), "db.restore", "database restored from %s (previous DB kept at %s)" % (
+            a.file, r.kept or "-"), detail={"source": str(a.file), "kept": str(r.kept or ""), "audit_ok": ok})
         print("復元しました：", a.file)
+        print("復元前の DB の控え：", r.kept or "なし（空の DB だった）")
+        print("復元した DB の監査ログ：", msg)
 
 
 def cmd_recover(a, conn):

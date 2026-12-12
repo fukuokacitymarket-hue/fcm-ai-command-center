@@ -346,7 +346,9 @@ def parse_entries(text):
 def summarize(conn, origin, ext_id, live=False, actor="claude:ingest"):
     cfg = load_config()
     row = conn.execute("SELECT * FROM ingest_sources WHERE origin=? AND ext_id=?", (origin, ext_id)).fetchone()
-    if row is None or row["status"] not in ("extracted", "summarized") or not row["digest_path"]:
+    if row is not None and row["status"] == "summarized":    # #45: a second run would only duplicate memories
+        raise ValueError("%s:%s is already summarized (memories %s)" % (origin, ext_id, row["memory_ids"] or "[]"))
+    if row is None or row["status"] != "extracted" or not row["digest_path"]:
         raise ValueError("%s:%s has no digest yet (run: ingest extract)" % (origin, ext_id))
     if not allowed(cfg, row["project"]):
         raise adapters.PolicyError("project is outside the owner-approved scope (config/ingest.json)")
@@ -363,8 +365,9 @@ def summarize(conn, origin, ext_id, live=False, actor="claude:ingest"):
         return {"error": "claude exit %d" % res["returncode"]}
     entries = parse_entries(res.get("stdout", ""))
     source = "%s:%s" % (origin, ext_id)
+    # #45: whatever confidence the summarizer claims, an extraction from a conversation is unverified: low.
     ids = [memory.add(conn, e["title"], e["body"], kind=e["kind"], source=source, author=actor,
-                      confidence=e["confidence"], observed_at=_date(row["updated_at"])) for e in entries]
+                      confidence="low", observed_at=_date(row["updated_at"])) for e in entries]
     conn.execute("UPDATE ingest_sources SET status='summarized', memory_ids=? WHERE id=?", (json.dumps(ids), row["id"]))
     return {"memory_ids": ids}
 
