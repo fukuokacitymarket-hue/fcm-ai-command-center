@@ -42,9 +42,30 @@ def log(conn, actor, kind, summary, task_id=None, detail=None, mirror=True):
     except Exception:
         conn.execute("ROLLBACK")
         raise
-    if mirror:
-        _mirror(ts, actor, kind, task_id, summary, detail_s, h)
+    if mirror and not _mirror(ts, actor, kind, task_id, summary, detail_s, h):
+        _count_mirror_failure(conn, ts)
     return cur.lastrowid
+
+
+MIRROR_FAILED = "audit:mirror_failed"
+
+
+def _count_mirror_failure(conn, ts):
+    """#40: an event missing from the mirror is also missing from the git anchor: count it for the report."""
+    try:
+        st = mirror_failures(conn)
+        conn.execute("INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (MIRROR_FAILED, json.dumps({"count": st["count"] + 1, "last": ts})))
+    except Exception:  # noqa: BLE001 - never let the count break the logging itself
+        pass
+
+
+def mirror_failures(conn):
+    row = conn.execute("SELECT value FROM meta WHERE key=?", (MIRROR_FAILED,)).fetchone()
+    try:
+        return json.loads(row[0]) if row else {"count": 0, "last": 0}
+    except ValueError:
+        return {"count": 0, "last": 0}
 
 
 def _mirror(ts, actor, kind, task_id, summary, detail_s, h):
@@ -56,8 +77,9 @@ def _mirror(ts, actor, kind, task_id, summary, detail_s, h):
                                 "actor": actor, "kind": kind, "task_id": task_id,
                                 "summary": summary, "detail": json.loads(detail_s), "hash": h[:16]},
                                ensure_ascii=False) + "\n")
+        return True
     except OSError:
-        pass  # the DB is authoritative; mirroring is best-effort
+        return False  # the DB is authoritative; mirroring is best-effort, failures are counted (#40)
 
 
 def verify(conn):
@@ -86,7 +108,8 @@ def verify_mirror(conn, ref=None, root=None):
     verify() only shows that the chain is consistent; someone who can write the DB can rebuild a whole
     consistent chain. The mirror lines committed earlier carry each event's hash prefix, so every one of them
     must still be in the DB. Only that direction is checked: events not committed yet, or logged without a
-    mirror, are not in git. The committed version is read (`git show`), not the working copy, so editing the
+    mirror, are not in git, so events added to the DB (even back-dated) are only caught once the mirror is
+    committed. The anchor is as fresh as origin/main (HEAD when there is no remote). The committed version is read (`git show`), not the working copy, so editing the
     local mirror file does not hide anything. Returns (ok, message); ok is None when there is nothing to
     compare (not a git checkout, or no mirror committed).
     """

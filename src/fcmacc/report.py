@@ -182,6 +182,10 @@ def daily(conn, now=None, hours=24):
         mok, mmsg = audit.verify_mirror(conn)
         lines.append({True: "git の写しと一致", False: "**git の写しと不一致**", None: "git の写しとの照合なし"}[mok]
                      + "（%s）" % mmsg)
+    mf = audit.mirror_failures(conn)
+    if mf["count"]:
+        lines.append("写しへの書き込みに失敗した事象：累計 %d 件（最後 %s）。その事象は git の照合の対象外" % (
+            mf["count"], time.strftime("%m/%d %H:%M", time.localtime(mf["last"]))))
     lines.append("")
     text = "\n".join(lines)
     short = "完了%d・レビュー待ち%d・失敗%d・承認待ち%d・レシート確認待ち%d" % (len(done), len(waiting), len(failed), len(appr), pend)

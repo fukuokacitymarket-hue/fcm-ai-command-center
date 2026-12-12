@@ -131,6 +131,21 @@ class TestAudit(unittest.TestCase):
             paths.ROOT, paths.RECORDS_DIR = saved
         self.assertFalse(audit.mirror_applies())                              # tests write elsewhere
 
+    def test_mirror_write_failures_are_counted(self):                           # #40 (review)
+        saved = paths.RECORDS_DIR
+        blocker = Path(tempfile.mkdtemp(prefix="fcmacc-nomirror-")) / "file"
+        blocker.write_text("x")
+        paths.RECORDS_DIR = blocker                                             # a file: mkdir fails
+        try:
+            c = fresh()
+            audit.log(c, "a", "k", "one")
+            audit.log(c, "a", "k", "two")
+            audit.log(c, "a", "k", "three", mirror=False)                      # not mirrored on purpose: not counted
+        finally:
+            paths.RECORDS_DIR = saved
+        self.assertEqual(audit.mirror_failures(c)["count"], 2)
+        self.assertTrue(audit.verify(c)[0])
+
 
 class TestTasks(unittest.TestCase):
     def test_lifecycle_with_independent_review(self):
