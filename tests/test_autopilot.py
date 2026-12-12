@@ -395,6 +395,25 @@ class TestMechanics(AutopilotCase):
             del os.environ["FCMACC_SESSION_ID"]
             paths.DB_PATH = saved_db
 
+    def test_cli_start_on_a_task_that_is_not_open_says_why(self):
+        from fcmacc import cli
+        import contextlib
+        import io
+        a = tasks.add(self.conn, "作業A", "")
+        self.conn.execute("UPDATE tasks SET status='blocked_approval' WHERE id=?", (a,))
+        saved_db = paths.DB_PATH
+        paths.DB_PATH = Path(self.db_path)
+        try:
+            for tid, expect in ((a, "approval list"), (9999, "does not exist")):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+                    cli.main(["task", "start", str(tid), "--session", MAIN])
+                self.assertEqual(cm.exception.code, 3)
+                self.assertIn("NOT STARTED", out.getvalue())
+                self.assertIn(expect, out.getvalue())
+        finally:
+            paths.DB_PATH = saved_db
+
     def test_ownership_view(self):
         a = tasks.add(self.conn, "作業A", "")
         self.start(a)

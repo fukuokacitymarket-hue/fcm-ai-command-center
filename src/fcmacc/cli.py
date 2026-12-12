@@ -26,6 +26,19 @@ def cmd_init(a, conn):
     audit.log(conn, _actor(a), "system.init", "database initialized")
 
 
+START_HINTS = {
+    "blocked_approval": " Waiting for a human decision: bin/fcmacc approval list",
+    "review": " Waiting for the cross-vendor review (docs/08).",
+    "done": " Already done.",
+    "failed": " Failed after its retries; add a new task if it is still needed.",
+}
+
+
+def _status(conn, task_id):
+    r = conn.execute("SELECT status FROM tasks WHERE id=?", (task_id,)).fetchone()
+    return r["status"] if r else None
+
+
 def cmd_task(a, conn):
     if a.sub == "add":
         deps = [int(x) for x in a.after.split(",")] if a.after else None
@@ -52,6 +65,9 @@ def cmd_task(a, conn):
             path, branch = autopilot.start_task(conn, a.id, _actor(a), _session(a))
         except tasks.TaskOwned as e:
             print("NOT STARTED: %s. Leave it to its owner." % e)
+            raise SystemExit(3)
+        except (ValueError, PermissionError) as e:            # not open, waiting, L2: say why, no traceback
+            print("NOT STARTED: %s.%s" % (e, START_HINTS.get(_status(conn, a.id), "")))
             raise SystemExit(3)
         print("work in %s (branch %s)" % (path, branch))
     elif a.sub == "progress":
