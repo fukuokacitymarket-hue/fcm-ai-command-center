@@ -224,8 +224,9 @@ def cmd_memory(a, conn):
         print("記憶 #%s を追加しました" % memory.add(conn, a.title, a.body, a.kind, a.source or "", _actor(a), a.confidence))
     else:
         for r in memory.search(conn, a.query, a.limit):
-            print("#%d [%s/%s] %s — %s (src: %s, %s)" % (r["id"], r["kind"], r["confidence"], r["title"],
-                                                     r["body"][:160].replace("\n", " "), r["source"], r["observed_at"]))
+            print("#%d [%s/%s]%s %s — %s (src: %s, %s)" % (
+                r["id"], r["kind"], r["confidence"], "【未検証の抽出】" if memory.is_extracted(conn, r) else "",
+                r["title"], r["body"][:160].replace("\n", " "), r["source"], r["observed_at"]))
 
 
 def _ref(s):
