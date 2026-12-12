@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 import time
 
-from . import adapters, audit, breaker, confine, paths, router, tasks, usage
+from . import adapters, audit, breaker, confine, paths, protected, router, tasks, usage
 
 DIFF_CHARS = 30000
 NEEDS_APPROVAL = re.compile(r"^NEEDS_APPROVAL:\s*(.+)$", re.M)
@@ -205,6 +205,36 @@ def _back_to_review(conn, t, actor, why, branch):
               task_id=t["id"], detail={"sha": head, "why": why})
 
 
+MERGE_ACTION = "merge task #%d at %s"
+
+
+def human_gate(conn, t, branch, target, actor):
+    """True when the branch may merge without a human, or a human approved this very commit (#38).
+
+    A branch that changes a protected file (protected.py) needs an approval whose action names the task and
+    the reviewed commit. The task stays 'done' meanwhile; one approval request per commit."""
+    changed = _git(["diff", "--name-only", "%s...%s" % (target, branch)], paths.ROOT).split()
+    hits = protected.hits(changed)
+    if not hits:
+        return True
+    _req_id, req = _last_event(conn, t["id"], "task.review_requested")
+    action = MERGE_ACTION % (t["id"], (req.get("sha") or "")[:12])
+    rows = conn.execute("SELECT status FROM approvals WHERE task_id=? AND action=? ORDER BY id DESC",
+                        (t["id"], action)).fetchall()
+    if rows and rows[0]["status"] == "approved":
+        return True
+    if not rows:
+        reason = "設定・実行系のファイルを変える（%s）ため、取り込みには人の承認が要る" % "、".join(hits[:10])
+        cur = conn.execute("INSERT INTO approvals(task_id, action, reason, requested_by, created_at) "
+                           "VALUES (?,?,?,?,?)", (t["id"], action, reason[:1000], actor, time.time()))
+        audit.log(conn, actor, "approval.requested", "approval #%d for task #%d: %s" % (cur.lastrowid, t["id"], action),
+                  task_id=t["id"], detail={"files": hits[:50]})
+    state = {"pending": "判断待ち", "rejected": "却下済み"}.get(rows[0]["status"] if rows else "pending", "判断待ち")
+    conn.execute("UPDATE tasks SET merge_note=? WHERE id=?",
+                 (("人の承認待ち（%s）：設定・実行系の変更 %s" % (state, "、".join(hits[:5])))[:500], t["id"]))
+    return False
+
+
 def merge_one(conn, t, cfg, actor):
     """Merge an accepted task branch into main and push, only if the merged tree passes the tests.
 
@@ -223,6 +253,8 @@ def merge_one(conn, t, cfg, actor):
     if why:
         _back_to_review(conn, t, actor, why, branch)
         return "not-reviewed"
+    if not human_gate(conn, t, branch, target, actor):
+        return "needs-human"
     path, _ = ensure_worktree(t["id"], cfg)
     if subprocess.run(["git", "merge", "-q", "--no-edit", "-m", "Merge %s (reviewed by %s)" % (branch, t["reviewer"]),
                        target], cwd=str(path), capture_output=True).returncode != 0:

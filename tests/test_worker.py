@@ -252,6 +252,41 @@ class TestAutoMerge(Base):
         self.assertEqual(self.merges_of(out), ["merged"])
         self.assertTrue((paths.ROOT / "late.txt").exists())
 
+    def test_protected_files_wait_for_a_human(self):                            # #38
+        tid = tasks.add(self.conn, "設定を変える", "")
+        self.fake()
+        saved_run = adapters.run
+
+        def run(conn, agent, prompt, *a, **kw):
+            res = saved_run(conn, agent, prompt, *a, **kw)
+            if "レビュー" not in prompt.splitlines()[0]:
+                (Path(kw["cwd"]) / "config").mkdir(exist_ok=True)
+                (Path(kw["cwd"]) / "config" / "worker.json").write_text("{}\n")
+            return res
+        adapters.run = run
+        worker.run(self.conn, live=True, max_tasks=1)                       # exec -> review
+        self.assertEqual(self.merges_of(worker.run(self.conn, live=True, max_tasks=1)), ["needs-human"])
+        self.assertEqual(self.merges_of(worker.run(self.conn, live=True, max_tasks=1)), ["needs-human"])
+        reqs = self.conn.execute("SELECT * FROM approvals WHERE task_id=?", (tid,)).fetchall()
+        self.assertEqual(len(reqs), 1)                                      # one request per reviewed commit
+        self.assertIn("config/worker.json", reqs[0]["reason"])
+        self.assertIn("人の承認待ち", tasks.get(self.conn, tid)["merge_note"])
+        self.assertEqual(tasks.get(self.conn, tid)["status"], "done")
+        self.assertNotIn("task #%d" % tid, self.origin_log())
+        with self.assertRaises(PermissionError):
+            tasks.decide_approval(self.conn, reqs[0]["id"], True, "claude:session")
+        tasks.decide_approval(self.conn, reqs[0]["id"], True, "human:owner")
+        self.assertEqual(tasks.get(self.conn, tid)["status"], "done")       # not sent back to the queue
+        self.assertEqual(self.merges_of(worker.run(self.conn, live=True, max_tasks=1)), ["merged"])
+
+    def test_protected_paths(self):                                             # #38
+        from fcmacc import protected
+        self.assertEqual(protected.hits(["src/fcmacc/report.py", "docs/08-autonomous-worker.md", "tests/x.py"]), [])
+        self.assertEqual(protected.hits([".claude/settings.json", "bin/fcmacc", "config/policy.json", "AGENTS.md",
+                                         "src/fcmacc/protected.py", "src/fcmacc/confine.py"]),
+                         [".claude/settings.json", "bin/fcmacc", "config/policy.json", "AGENTS.md",
+                          "src/fcmacc/protected.py", "src/fcmacc/confine.py"])
+
     def test_merging_main_into_the_branch_after_the_review_is_allowed(self):   # #34
         tid = tasks.add(self.conn, "作業", "")
         self.fake()

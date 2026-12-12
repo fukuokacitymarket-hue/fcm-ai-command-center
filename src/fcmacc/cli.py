@@ -39,7 +39,8 @@ MERGE_RESULTS = {"merged": "取り込みました", "resolved": "衝突を解消
                  "conflict": "衝突のため作り直しに回しました", "tests-failed": "テスト不合格のため作り直しに回しました",
                  "no-sandbox": "サンドボックスが使えずテスト未実行（次回再試行）",
                  "push-failed": "push に失敗（次回再試行）", "no-branch": "ブランチがありません",
-                 "not-reviewed": "レビューを経ていないため取り込まず、レビューに戻しました"}
+                 "not-reviewed": "レビューを経ていないため取り込まず、レビューに戻しました",
+                 "needs-human": "設定・実行系のファイルを変えるため、人の承認を待っています（`approval list`）"}
 
 
 def _status(conn, task_id):

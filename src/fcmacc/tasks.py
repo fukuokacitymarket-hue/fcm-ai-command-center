@@ -284,7 +284,13 @@ def decide_approval(conn, approval_id, approve, human):
     status = "approved" if approve else "rejected"
     conn.execute("UPDATE approvals SET status=?, decided_by=?, decided_at=? WHERE id=?",
                  (status, human, time.time(), approval_id))
-    if a["task_id"]:
+    if a["task_id"] and (a["action"] or "").startswith("merge task #"):
+        # #38: a merge approval leaves the reviewed task as it is ('done'); the next merge run takes it.
+        # A rejection only records why it is not merged.
+        if not approve:
+            conn.execute("UPDATE tasks SET merge_note=?, updated_at=? WHERE id=?",
+                         ("取り込みを人が却下（承認 #%d）" % approval_id, time.time(), a["task_id"]))
+    elif a["task_id"]:
         conn.execute("UPDATE tasks SET status=?, updated_at=? WHERE id=?",
                      ("queued" if approve else "cancelled", time.time(), a["task_id"]))
     audit.log(conn, human, "approval." + status, "approval #%d %s" % (approval_id, status), task_id=a["task_id"])
