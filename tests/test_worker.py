@@ -153,6 +153,54 @@ class TestAutoMerge(Base):
         self.assertFalse((worker.worktree_root() / ("task-%d" % tid)).exists())
         self.assertNotIn("merge", json.dumps(worker.run(self.conn, live=True, max_tasks=1)["steps"]))  # once
 
+    def merges_of(self, out):
+        return [s["merge"] for s in out["steps"] if "merge" in s]
+
+    def test_task_closed_with_done_after_submit_is_not_merged(self):          # #34
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)                       # exec -> review
+        tasks.complete(self.conn, tid, "claude:session")                    # skips the review
+        self.assertEqual(self.merges_of(worker.run(self.conn, live=True, max_tasks=1)), ["not-reviewed"])
+        t = tasks.get(self.conn, tid)
+        self.assertEqual(t["status"], "review")
+        self.assertIn("レビュー合格の記録が無い", t["merge_note"])
+        self.assertNotIn("task #%d" % tid, self.origin_log())
+        self.assertEqual(self.merges_of(worker.run(self.conn, live=True, max_tasks=1)), ["merged"])  # reviewed now
+
+    def test_commit_added_after_the_review_is_not_merged_until_reviewed_again(self):   # #34
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)                       # exec -> review
+        self.cfg["auto_merge"] = False
+        worker.run(self.conn, live=True, max_tasks=1)                       # review accepted, not merged yet
+        self.assertEqual(tasks.get(self.conn, tid)["status"], "done")
+        wt = worker.worktree_root() / ("task-%d" % tid)
+        (wt / "late.txt").write_text("not reviewed\n")
+        git(wt, "add", "-A")
+        git(wt, "commit", "-q", "-m", "late change")
+        self.cfg["auto_merge"] = True
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        self.assertEqual(self.merges_of(out), ["not-reviewed"])
+        self.assertIn("コミットが 1 件足された", tasks.get(self.conn, tid)["merge_note"])
+        self.assertNotIn("task #%d" % tid, self.origin_log())
+        out = worker.run(self.conn, live=True, max_tasks=1)                 # the new head is reviewed, then merged
+        self.assertEqual(self.merges_of(out), ["merged"])
+        self.assertTrue((paths.ROOT / "late.txt").exists())
+
+    def test_merging_main_into_the_branch_after_the_review_is_allowed(self):   # #34
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)
+        self.cfg["auto_merge"] = False
+        worker.run(self.conn, live=True, max_tasks=1)
+        self.push_from_elsewhere("other.txt", "x\n")
+        wt = worker.worktree_root() / ("task-%d" % tid)
+        git(wt, "fetch", "-q", "origin", "main")
+        git(wt, "merge", "-q", "--no-edit", "origin/main")
+        self.assertIsNone(worker.review_gate(self.conn, tid, "task/%d" % tid, mainline=["origin/main"]))
+        self.assertIsNotNone(worker.review_gate(self.conn, tid, "task/%d" % tid))   # main's commits count without it
+
     def push_from_elsewhere(self, name, text):
         """Someone else's commit lands on origin/main."""
         other = self.tmp / ("other-%s" % name.replace("/", "-"))

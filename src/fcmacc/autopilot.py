@@ -517,5 +517,6 @@ def submit_task(conn, task_id, actor, summary="", cfg=None, session_id=None):
     if not worker._git(["log", "--oneline", "%s..HEAD" % worker.base_branch(worker.load_config())], path).strip():
         return False, "変更がありません（コミットが0件）"
     reviewer = cfg["reviewer"]
-    tasks.submit_for_review(conn, task_id, actor, "branch task/%d" % task_id, summary or "", reviewer)
+    tasks.submit_for_review(conn, task_id, actor, "branch task/%d" % task_id, summary or "", reviewer,
+                            sha=worker._git(["rev-parse", "HEAD"], path).strip())
     return True, "提出しました（レビュー担当：%s）" % reviewer

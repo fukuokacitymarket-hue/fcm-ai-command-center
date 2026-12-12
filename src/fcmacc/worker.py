@@ -152,7 +152,57 @@ def _try_resolve(conn, t, cfg, path, actor):
                  (note[:500], time.time(), t["id"]))
     audit.log(conn, actor, "task.conflict_resolved", "task #%d: merge conflict resolved by %s (%s), back to review"
               % (t["id"], resolver, ", ".join(files)[:200]), task_id=t["id"])
+    audit.log(conn, actor, "task.review_requested", "task #%d -> review again after the conflict resolution"
+              % t["id"], task_id=t["id"], detail={"sha": _git(["rev-parse", "HEAD"], path).strip()})
     return None
+
+
+def _last_event(conn, task_id, kind):
+    row = conn.execute("SELECT id, detail FROM events WHERE task_id=? AND kind=? ORDER BY id DESC LIMIT 1",
+                       (task_id, kind)).fetchone()
+    if not row:
+        return None, {}
+    try:
+        return row["id"], json.loads(row["detail"] or "{}")
+    except ValueError:
+        return row["id"], {}
+
+
+def review_gate(conn, task_id, branch, mainline=()):
+    """Why the branch may not be merged, or None (#34).
+
+    It must have been submitted with its commit recorded, a review must have accepted it after that
+    submission, and nothing but merges of main may have been added on top of the submitted commit
+    (commits reachable from `mainline`, e.g. origin/main, are not counted). A task closed with `task done`
+    therefore never merges, and neither does a commit made after the review.
+    Limit: the content of such a merge commit itself is not checked (an edit hidden in a merge would pass)."""
+    req_id, req = _last_event(conn, task_id, "task.review_requested")
+    if req_id is None:
+        return "提出の記録が無い"
+    rev_id, rev = _last_event(conn, task_id, "task.reviewed")
+    if rev_id is None or rev_id < req_id or not rev.get("accept"):
+        return "最後の提出のあとにレビュー合格の記録が無い"
+    sha = req.get("sha")
+    if not sha:
+        return "提出時のコミットが記録されていない"
+    if subprocess.run(["git", "merge-base", "--is-ancestor", sha, branch], cwd=str(paths.ROOT),
+                      capture_output=True).returncode != 0:
+        return "提出時のコミット %s がブランチに無い" % sha[:10]
+    added = _git(["rev-list", "--no-merges", branch, "^" + sha] + ["^" + m for m in mainline],
+                 paths.ROOT, check=False).split()
+    if added:
+        return "レビューのあとにコミットが %d 件足された" % len(added)
+    return None
+
+
+def _back_to_review(conn, t, actor, why, branch):
+    """Refused: the current head goes to review again, pinned this time (#34)."""
+    head = _git(["rev-parse", branch], paths.ROOT).strip()
+    note = "取り込まずレビューに戻した：%s" % why
+    conn.execute("UPDATE tasks SET status='review', merge_note=?, updated_at=? WHERE id=?",
+                 (note[:500], time.time(), t["id"]))
+    audit.log(conn, actor, "task.review_requested", "task #%d -> review again before merge: %s" % (t["id"], why),
+              task_id=t["id"], detail={"sha": head, "why": why})
 
 
 def merge_one(conn, t, cfg, actor):
@@ -167,8 +217,12 @@ def merge_one(conn, t, cfg, actor):
         return "no-branch"
     remote, base = cfg.get("remote", "origin"), base_branch(cfg)
     _git(["fetch", "-q", remote, base], paths.ROOT)
-    path, _ = ensure_worktree(t["id"], cfg)
     target = "%s/%s" % (remote, base)
+    why = review_gate(conn, t["id"], branch, mainline=[target, base])
+    if why:
+        _back_to_review(conn, t, actor, why, branch)
+        return "not-reviewed"
+    path, _ = ensure_worktree(t["id"], cfg)
     if subprocess.run(["git", "merge", "-q", "--no-edit", "-m", "Merge %s (reviewed by %s)" % (branch, t["reviewer"]),
                        target], cwd=str(path), capture_output=True).returncode != 0:
         # one resolution attempt per task: a second conflict after a resolution means redo from scratch
@@ -473,7 +527,7 @@ def execute(conn, t, cfg, quota, actor):
                                  need[-1][:500])
         return "blocked"
     tasks.submit_for_review(conn, t["id"], route["agent"], "branch %s" % branch, text[-8000:],
-                            route["reviewer_agent"])
+                            route["reviewer_agent"], sha=_git(["rev-parse", "HEAD"], path).strip())
     return "submitted"
 
 

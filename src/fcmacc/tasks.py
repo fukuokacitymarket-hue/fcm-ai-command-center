@@ -181,8 +181,9 @@ def requeue_expired(conn):
     return n
 
 
-def submit_for_review(conn, task_id, worker, result, handoff, reviewer):
-    """Work done; an independent reviewer (different agent) must accept it."""
+def submit_for_review(conn, task_id, worker, result, handoff, reviewer, sha=None):
+    """Work done; an independent reviewer (different agent) must accept it.
+    sha: the branch commit being submitted. The merge takes exactly that commit (#34)."""
     if reviewer == worker:
         raise ValueError("レビュー担当は作業者と別にしてください（独立レビュー）")
     conn.execute(
@@ -191,7 +192,7 @@ def submit_for_review(conn, task_id, worker, result, handoff, reviewer):
         (redact(result), redact(handoff), reviewer, time.time(), task_id),
     )
     audit.log(conn, worker, "task.review_requested", "task #%d -> review by %s" % (task_id, reviewer),
-              task_id=task_id)
+              task_id=task_id, detail={"sha": sha} if sha else None)
 
 
 VENDORS = {"claude": "anthropic", "anthropic": "anthropic", "codex": "openai", "chatgpt": "openai", "gpt": "openai",

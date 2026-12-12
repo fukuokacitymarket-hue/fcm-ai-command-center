@@ -38,7 +38,8 @@ START_HINTS = {
 MERGE_RESULTS = {"merged": "取り込みました", "resolved": "衝突を解消して再レビューに回しました",
                  "conflict": "衝突のため作り直しに回しました", "tests-failed": "テスト不合格のため作り直しに回しました",
                  "no-sandbox": "サンドボックスが使えずテスト未実行（次回再試行）",
-                 "push-failed": "push に失敗（次回再試行）", "no-branch": "ブランチがありません"}
+                 "push-failed": "push に失敗（次回再試行）", "no-branch": "ブランチがありません",
+                 "not-reviewed": "レビューを経ていないため取り込まず、レビューに戻しました"}
 
 
 def _status(conn, task_id):
