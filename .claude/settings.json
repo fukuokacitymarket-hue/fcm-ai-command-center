@@ -91,6 +91,37 @@
     ],
     "defaultMode": "acceptEdits"
   },
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "failIfUnavailable": true,
+    "excludedCommands": [
+      "git push origin main",
+      "git push -q origin main"
+    ],
+    "filesystem": {
+      "allowWrite": [
+        "/private/tmp/claude-501"
+      ],
+      "denyWrite": [
+        "/Users/inoueyu/fcm-ai-command-center/.claude/settings.json",
+        "/Users/inoueyu/fcm-ai-command-center/.claude/settings.local.json"
+      ],
+      "denyRead": [
+        "~/.codex/auth.json",
+        "~/.config/gh",
+        "~/.git-credentials",
+        "~/.netrc"
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "github.com"
+      ],
+      "strictAllowlist": true
+    }
+  },
   "hooks": {
     "SessionStart": [
       {
