@@ -213,7 +213,8 @@ def human_gate(conn, t, branch, target, actor):
 
     A branch that changes a protected file (protected.py) needs an approval whose action names the task and
     the reviewed commit. The task stays 'done' meanwhile; one approval request per commit."""
-    changed = _git(["diff", "--name-only", "%s...%s" % (target, branch)], paths.ROOT).split()
+    # --no-renames: a protected file moved elsewhere shows as its deletion (old name) plus the new name
+    changed = _git(["diff", "--name-only", "--no-renames", "%s...%s" % (target, branch)], paths.ROOT).split()
     hits = protected.hits(changed)
     if not hits:
         return True

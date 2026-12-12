@@ -5,16 +5,21 @@ the jobs launchd starts, the instructions every AI reads) would become the live 
 an AI review. Such a branch waits for a human approval instead (`approval approve <id>`).
 
 This file is itself in the list, so the list cannot be shortened by an unattended merge.
+The check is in merge_one, so `task merge` from a session waits for the approval too (no flag skips it).
+A rejected approval is final for that commit: a new commit (and review) asks again.
 Limit: the merge logic (worker.py) and the approval logic (tasks.py) are not in the list; a change that
 weakens them relies on the review. Whether all merges into main should need a human is open-issues #29.
 """
 
 PREFIXES = (
     ".claude/",
+    ".github/",
     "bin/",
     "config/",
 )
 FILES = (
+    ".gitattributes",              # filters and diff drivers run commands
+    ".gitmodules",
     ".mcp.json",
     "AGENTS.md",
     "CLAUDE.md",

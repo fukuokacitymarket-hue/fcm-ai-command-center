@@ -15,7 +15,7 @@
 - **既存環境への破壊的変更**：FCM新サイトなど既存リポジトリ・設定の変更、ファイル削除、`~/.codex` `~/.claude` の設定変更、ディスク整理
 - **秘密情報**：認証情報・APIキー・口座やカードの情報の入力・保存・外部送信
 - **権限拡大**：sandboxの無効化、承認の省略、`trusted` 指定、OAuthの許可範囲の拡大、共有範囲の拡大
-- **設定・実行系の変更の main への取り込み**（#38）：`.claude/`・`bin/`・`config/`・`.mcp.json`・`AGENTS.md`・`CLAUDE.md`・この文書・`adapters.py`・`confine.py`・`schedule.py`・`protected.py` を変えるブランチは、レビュー合格後も人の承認（`approval approve <番号>`）まで取り込まない。一覧は `src/fcmacc/protected.py`
+- **設定・実行系の変更の main への取り込み**（#38）：`.claude/`・`.github/`・`bin/`・`config/`・`.gitattributes`・`.gitmodules`・`.mcp.json`・`AGENTS.md`・`CLAUDE.md`・この文書・`adapters.py`・`confine.py`・`schedule.py`・`protected.py` を変えるブランチは、レビュー合格後も人の承認（`approval approve <番号>`）まで取り込まない。一覧は `src/fcmacc/protected.py`
 - **本番環境**：本番へのデプロイ・マージ、DBの移行、公開サイトの変更
 - **外部への送信**：メール・LINE・SNS・Slackの送信や投稿、取引先への連絡（下書きの作成まではL0）
 - **金融**：送金、支払い、取引の実行（AIは実行しない。人間が行う）

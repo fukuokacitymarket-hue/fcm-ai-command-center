@@ -279,6 +279,20 @@ class TestAutoMerge(Base):
         self.assertEqual(tasks.get(self.conn, tid)["status"], "done")       # not sent back to the queue
         self.assertEqual(self.merges_of(worker.run(self.conn, live=True, max_tasks=1)), ["merged"])
 
+    def test_moving_a_protected_file_away_is_caught(self):                      # #38 (review)
+        (paths.ROOT / "config").mkdir()
+        (paths.ROOT / "config" / "worker.json").write_text('{"a": 1}\n')
+        git(paths.ROOT, "add", "-A")
+        git(paths.ROOT, "commit", "-q", "-m", "config")
+        git(paths.ROOT, "branch", "task/99")
+        git(paths.ROOT, "checkout", "-q", "task/99")
+        git(paths.ROOT, "mv", "config/worker.json", "notes.json")
+        git(paths.ROOT, "commit", "-q", "-m", "move")
+        git(paths.ROOT, "checkout", "-q", "main")
+        tid = tasks.add(self.conn, "移動", "")
+        self.assertFalse(worker.human_gate(self.conn, tasks.get(self.conn, tid), "task/99", "main", "t"))
+        self.assertIn("config/worker.json", self.conn.execute("SELECT reason FROM approvals").fetchone()[0])
+
     def test_protected_paths(self):                                             # #38
         from fcmacc import protected
         self.assertEqual(protected.hits(["src/fcmacc/report.py", "docs/08-autonomous-worker.md", "tests/x.py"]), [])
