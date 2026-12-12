@@ -92,9 +92,9 @@ def get_session(conn, sid):
 
 def set_role(conn, sid, role, actor="claude:session", now=None):
     if role not in ROLES:
-        raise ValueError("role must be one of %s" % ", ".join(ROLES))
+        raise ValueError("役割は %s のどれかです" % "・".join(ROLES))
     if not sid:
-        raise ValueError("no session id (run inside Claude Code, or pass --session)")
+        raise ValueError("会話のIDがありません（Claude Code の中で実行するか、--session を付けてください）")
     now = time.time() if now is None else now
     conn.execute("INSERT INTO sessions(session_id, role, created_at, heartbeat_at) VALUES (?,?,?,?) "
                  "ON CONFLICT(session_id) DO UPDATE SET role=excluded.role, heartbeat_at=excluded.heartbeat_at",
@@ -145,13 +145,13 @@ def get_project_goal(conn):
 def set_goal(conn, text, task_ids, session_id, actor="claude:session", now=None):
     """A goal for one session. Setting one makes an unregistered session a worker."""
     if not session_id:
-        raise ValueError("a goal belongs to one session: no session id (run inside Claude Code, or pass --session)")
+        raise ValueError("ゴールは会話ごとに持ちます。会話のIDがありません（Claude Code の中で実行するか、--session を付けてください）")
     if not task_ids:
-        raise ValueError("name the goal's tasks (--tasks 2,3): a goal without tasks would keep nothing to do")
+        raise ValueError("ゴールのタスクを指定してください（--tasks 2,3）。タスクのないゴールでは進める作業がありません")
     now = time.time() if now is None else now
     s = get_session(conn, session_id)
     if s and s["role"] not in AUTO_ROLES:
-        raise ValueError("session %s is a %s session: set its role to worker first" % (session_id[:8], s["role"]))
+        raise ValueError("会話 %s の役割は %s です。先に役割を worker にしてください" % (session_id[:8], s["role"]))
     if not s:
         set_role(conn, session_id, "worker", actor=actor, now=now)
     conn.execute("UPDATE sessions SET goal_text=?, goal_tasks=?, goal_set_at=?, stop_requested=0, state='{}', "
@@ -503,10 +503,10 @@ def submit_task(conn, task_id, actor, summary="", cfg=None, session_id=None):
     t = tasks.get(conn, task_id)
     if t["status"] == "claimed" and t["owner_session_id"] and session_id and t["owner_session_id"] != session_id \
             and (t["lease_until"] or 0) > time.time():
-        raise tasks.TaskOwned("task #%d is owned by session %s" % (task_id, t["owner_session_id"][:8]))
+        raise tasks.TaskOwned("タスク #%d は会話 %s が作業中です" % (task_id, t["owner_session_id"][:8]))
     path = worker.worktree_root() / ("task-%d" % task_id)
     if not path.exists():
-        raise ValueError("no worktree for task #%d: run `task start %d` first" % (task_id, task_id))
+        raise ValueError("タスク #%d の作業用フォルダがありません。先に `task start %d` を実行してください" % (task_id, task_id))
     ok, tail = run_verify(cfg, cwd=path)
     if not ok:
         audit.log(conn, actor, "task.verify_failed", "task #%d: tests fail" % task_id, task_id=task_id,
@@ -518,4 +518,4 @@ def submit_task(conn, task_id, actor, summary="", cfg=None, session_id=None):
         return False, "変更がありません（コミットが0件）"
     reviewer = cfg["reviewer"]
     tasks.submit_for_review(conn, task_id, actor, "branch task/%d" % task_id, summary or "", reviewer)
-    return True, "submitted to %s" % reviewer
+    return True, "提出しました（レビュー担当：%s）" % reviewer

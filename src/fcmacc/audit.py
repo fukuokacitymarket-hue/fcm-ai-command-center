@@ -68,10 +68,10 @@ def verify(conn):
             (prev + _payload(r["ts"], r["actor"], r["kind"], r["task_id"], r["summary"], r["detail"])).encode()
         ).hexdigest()
         if r["prev_hash"] != prev or r["hash"] != expect:
-            return False, "chain broken at event id=%d" % r["id"]
+            return False, "事象 id=%d で連鎖が切れています" % r["id"]
         prev = r["hash"]
         n += 1
-    return True, "%d events verified" % n
+    return True, "%d 件を検証しました" % n
 
 
 def tail(conn, n=20):

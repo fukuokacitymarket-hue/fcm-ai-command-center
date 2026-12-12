@@ -22,17 +22,23 @@ def _print_rows(rows, cols):
 
 def cmd_init(a, conn):
     paths.ensure_dirs()
-    print("initialized", paths.DB_PATH, "integrity:", db.integrity_check(conn))
+    print("初期化しました：", paths.DB_PATH, "整合性：", db.integrity_check(conn))
     audit.log(conn, _actor(a), "system.init", "database initialized")
 
 
 START_HINTS = {
-    "blocked_approval": " Waiting for a human decision (bin/fcmacc approval list), or set aside with BLOCKED:"
-                        " `task resume <id>` once the reason is gone",
-    "review": " Waiting for the cross-vendor review (docs/08).",
-    "done": " Already done.",
-    "failed": " Failed after its retries; add a new task if it is still needed.",
+    "blocked_approval": "人の判断待ち（bin/fcmacc approval list）か、BLOCKED で保留中です。"
+                        "理由がなくなったら `task resume <番号>` で戻せます。",
+    "review": "別ベンダーのレビュー待ちです（docs/08）。",
+    "done": "完了済みです。",
+    "failed": "再試行の上限で失敗しました。まだ必要なら新しいタスクを積んでください。",
 }
+
+
+MERGE_RESULTS = {"merged": "取り込みました", "resolved": "衝突を解消して再レビューに回しました",
+                 "conflict": "衝突のため作り直しに回しました", "tests-failed": "テスト不合格のため作り直しに回しました",
+                 "no-sandbox": "サンドボックスが使えずテスト未実行（次回再試行）",
+                 "push-failed": "push に失敗（次回再試行）", "no-branch": "ブランチがありません"}
 
 
 def _status(conn, task_id):
@@ -44,13 +50,13 @@ def cmd_task(a, conn):
     if a.sub == "add":
         deps = [int(x) for x in a.after.split(",")] if a.after else None
         tid = tasks.add(conn, a.title, a.body or "", a.cls, a.priority, a.risk, depends_on=deps, actor=_actor(a))
-        print("task", tid)
+        print("タスク #%d を積みました" % tid)
     elif a.sub == "list":
         rows = [dict(r, owner=(r["owner_session_id"] or "-")[:8]) for r in tasks.listing(conn, a.status)]
         _print_rows(rows, ["id", "status", "risk", "task_class", "priority", "claimed_by", "owner", "title"])
     elif a.sub == "claim":
         t = tasks.claim(conn, _actor(a), a.cls.split(",") if a.cls else None)
-        print(json.dumps(dict(t), ensure_ascii=False, indent=1) if t else "no runnable task")
+        print(json.dumps(dict(t), ensure_ascii=False, indent=1) if t else "進められるタスクはありません")
     elif a.sub == "done":
         tasks.complete(conn, a.id, _actor(a), a.result or "", a.handoff or "")
     elif a.sub == "review-request":
@@ -65,28 +71,28 @@ def cmd_task(a, conn):
         try:
             path, branch = autopilot.start_task(conn, a.id, _actor(a), _session(a))
         except tasks.TaskOwned as e:
-            print("NOT STARTED: %s. Leave it to its owner." % e)
+            print("開始できません：%s。所有者に任せてください。" % e)
             raise SystemExit(3)
         except (ValueError, PermissionError) as e:            # not open, waiting, L2: say why, no traceback
-            print("NOT STARTED: %s.%s" % (e, START_HINTS.get(_status(conn, a.id), "")))
+            print("開始できません：%s。%s" % (e, START_HINTS.get(_status(conn, a.id), "")))
             raise SystemExit(3)
-        print("work in %s (branch %s)" % (path, branch))
+        print("作業場所：%s（ブランチ %s）" % (path, branch))
     elif a.sub == "progress":
         tasks.set_progress(conn, a.id, a.text, _actor(a))
     elif a.sub == "resume":
         try:
             tasks.resume(conn, a.id, _actor(a), a.reason or "")
         except (ValueError, PermissionError) as e:
-            print("NOT RESUMED: %s." % e)
+            print("戻せません：%s。" % e)
             raise SystemExit(3)
-        print("task #%d queued again" % a.id)
+        print("タスク #%d を待ち行列に戻しました" % a.id)
     elif a.sub == "merge":
         t = tasks.get(conn, a.id)
         res = worker.merge_one(conn, t, worker.load_config(), _actor(a))
-        print(a.id, res, tasks.get(conn, a.id)["merge_note"])
+        print("タスク #%d の取り込み：%s（%s）" % (a.id, MERGE_RESULTS.get(res, res), tasks.get(conn, a.id)["merge_note"] or "-"))
     elif a.sub == "submit":
         ok, msg = autopilot.submit_task(conn, a.id, _actor(a), a.summary or "", session_id=_session(a))
-        print(("OK " if ok else "NOT SUBMITTED: ") + msg)
+        print(msg if ok else "提出できません：" + msg)
         if not ok:
             raise SystemExit(1)
 
@@ -102,26 +108,26 @@ def cmd_goal(a, conn):
         print(json.dumps(autopilot.set_goal(conn, a.text or "", ids, sid, actor=_actor(a)), ensure_ascii=False))
     elif a.sub == "clear":
         autopilot.clear_goal(conn, sid, _actor(a), "cleared by command")
-        print("cleared")
+        print("ゴールを消しました")
     elif a.sub == "project":
         if a.text:
             autopilot.set_project_goal(conn, a.text, _actor(a))
         print(json.dumps(autopilot.get_project_goal(conn), ensure_ascii=False))
     else:
         g = autopilot.get_goal(conn, sid)
-        print(json.dumps(g, ensure_ascii=False) if g else "no goal for session %s" % (sid or "-"))
+        print(json.dumps(g, ensure_ascii=False) if g else "会話 %s にゴールはありません" % (sid or "-"))
         for t in autopilot.goal_tasks(conn, g):
-            print("#%d [%s] owner %s %s" % (t["id"], t["status"], (t["owner_session_id"] or "-")[:8], t["title"]))
+            print("#%d [%s] 所有 %s %s" % (t["id"], t["status"], (t["owner_session_id"] or "-")[:8], t["title"]))
 
 
 def cmd_session(a, conn):
     sid = _session(a)
     if a.sub == "role":
         s = autopilot.set_role(conn, sid, a.role, actor=_actor(a))
-        print("session %s is %s" % (sid[:8], s["role"]))
+        print("会話 %s の役割を %s にしました" % (sid[:8], s["role"]))
     elif a.sub == "stop":
         n = autopilot.request_stop(conn, sid, actor=_actor(a), everyone=a.all)
-        print("stop requested (%d session%s)" % (n, "" if n == 1 else "s"))
+        print("停止を要求しました（%d 件の会話）" % n)
     elif a.sub == "list":
         for r in conn.execute("SELECT session_id, role, goal_text, goal_tasks, stop_requested, heartbeat_at "
                               "FROM sessions ORDER BY heartbeat_at DESC LIMIT 20"):
@@ -130,7 +136,7 @@ def cmd_session(a, conn):
                                                          time.strftime("%m-%d %H:%M", time.localtime(r["heartbeat_at"]))))
     else:
         s = autopilot.get_session(conn, sid)
-        print(json.dumps(s, ensure_ascii=False, default=str) if s else "session %s has no role (consult)" % (sid or "-"))
+        print(json.dumps(s, ensure_ascii=False, default=str) if s else "会話 %s には役割がありません（相談）" % (sid or "-"))
 
 
 def cmd_hook(a, conn):
@@ -181,7 +187,7 @@ def cmd_log(a, conn):
 def cmd_audit(a, conn):
     if a.sub == "verify":
         ok, msg = audit.verify(conn)
-        print(("OK " if ok else "BROKEN ") + msg)
+        print(("正常：" if ok else "改ざんか破損の疑い：") + msg)
         sys.exit(0 if ok else 1)
     for e in audit.tail(conn, a.n):
         print(time.strftime("%m-%d %H:%M:%S", time.localtime(e["ts"])), e["actor"], e["kind"], e["summary"])
@@ -190,7 +196,7 @@ def cmd_audit(a, conn):
 def cmd_memory(a, conn):
     if a.sub == "dedup":
         pairs = memory.dedup(conn, a.threshold, actor=a.actor or "claude:dedup", apply=not a.dry_run)
-        print("%d near-duplicates %s" % (len(pairs), "found" if a.dry_run else "superseded"))
+        print("ほぼ重複 %d 件を%s" % (len(pairs), "見つけました" if a.dry_run else "古い側として整理しました"))
         return
     if a.sub == "curate":
         if a.dry_run:
@@ -203,7 +209,7 @@ def cmd_memory(a, conn):
         print(json.dumps(memory.export_markdown(conn, paths.RECORDS_DIR / "knowledge"), ensure_ascii=False))
         return
     if a.sub == "add":
-        print("memory", memory.add(conn, a.title, a.body, a.kind, a.source or "", _actor(a), a.confidence))
+        print("記憶 #%s を追加しました" % memory.add(conn, a.title, a.body, a.kind, a.source or "", _actor(a), a.confidence))
     else:
         for r in memory.search(conn, a.query, a.limit):
             print("#%d [%s/%s] %s — %s (src: %s, %s)" % (r["id"], r["kind"], r["confidence"], r["title"],
@@ -213,7 +219,7 @@ def cmd_memory(a, conn):
 def _ref(s):
     origin, _, ext = s.partition(":")
     if origin not in ("codex", "claude") or not ext:
-        raise SystemExit("expected codex:<id> or claude:<id>, got %r" % s)
+        raise SystemExit("codex:<ID> か claude:<ID> の形で指定してください（指定：%r）" % s)
     return origin, ext
 
 
@@ -245,7 +251,7 @@ def cmd_ingest(a, conn):
             refs += [(r[0], r[1]) for r in conn.execute(sql + " ORDER BY tokens DESC LIMIT ?", args + [a.top])]
         done = [f for f in (ingest.extract(conn, o, e) for o, e in refs) if f]
         audit.log(conn, _actor(a), "ingest.extract", "%d digest(s) written, %d skipped" % (len(done), len(refs) - len(done)))
-        print("extracted %d / %d (digests under %s)" % (len(done), len(refs), ingest.INGEST_DIR))
+        print("抽出 %d / %d 件（要約の元は %s）" % (len(done), len(refs), ingest.INGEST_DIR))
     elif a.sub == "summarize":
         refs = [_ref(x) for x in a.refs]
         if a.top:
@@ -278,10 +284,10 @@ def cmd_schedule(a, conn):
     jobs = [a.job] if a.job else list(schedule.JOBS)
     for j in jobs:
         if a.sub == "install":
-            print("installed", schedule.install(j))
+            print("登録しました：", schedule.install(j))
             audit.log(conn, _actor(a), "schedule.install", "launchd job %s installed" % schedule.label(j))
         elif a.sub == "uninstall":
-            print("removed", schedule.uninstall(j))
+            print("外しました：", schedule.uninstall(j))
             audit.log(conn, _actor(a), "schedule.uninstall", "launchd job %s removed" % schedule.label(j))
         elif a.sub == "status":
             print(json.dumps(schedule.status(j), ensure_ascii=False))
@@ -304,7 +310,7 @@ def cmd_worker(a, conn):
         print(json.dumps({"breakers": st, "quota": breaker.quota_view(conn, rl=rl)}, ensure_ascii=False, indent=1))
     elif a.sub == "reset":
         breaker.close(conn, a.agent, actor=_actor(a), reason="manual reset")
-        print("closed", a.agent)
+        print("回路遮断を解除しました：", a.agent)
 
 
 def cmd_receipt(a, conn):
@@ -318,23 +324,23 @@ def cmd_receipt(a, conn):
         _print_rows(rows, ["id", "status", "date", "vendor", "total", "account", "confidence"])
     elif a.sub == "show":
         r = conn.execute("SELECT * FROM receipts WHERE id=?", (a.id,)).fetchone()
-        print(json.dumps(dict(r), ensure_ascii=False, indent=1) if r else "not found")
+        print(json.dumps(dict(r), ensure_ascii=False, indent=1) if r else "見つかりません")
     elif a.sub == "confirm":
         receipts.confirm(conn, a.id, _actor(a), date=a.date, vendor=a.vendor, total=a.total, tax=a.tax,
                          account=a.account, memo=a.memo)
-        print("confirmed", a.id)
+        print("レシート #%d を確定しました" % a.id)
     elif a.sub == "reject":
         receipts.reject(conn, a.id, _actor(a), a.memo or "")
-        print("rejected", a.id)
+        print("レシート #%d を却下しました" % a.id)
     elif a.sub == "export":
         path, n = receipts.export_month(conn, a.month or time.strftime("%Y-%m"))
-        print(path, "%d rows" % n)
+        print(path, "（%d 行）" % n)
 
 
 def cmd_statement(a, conn):
     if a.sub == "import":
         if not a.account:
-            sys.exit("--account is required (e.g. --account 楽天カード)")
+            sys.exit("--account を指定してください（例：--account 楽天カード）")
         with open(a.file, "rb") as f:
             res = statements.import_csv(conn, f.read(), a.account, source_file=os.path.basename(a.file), actor=_actor(a))
         res.update(statements.match(conn))
@@ -365,7 +371,7 @@ def cmd_mail(a, conn):
         _print_rows(rows, ["id", "date", "priority", "category", "draft", "sender", "subject", "summary"])
     elif a.sub == "done":
         conn.execute("UPDATE mail_items SET status='done' WHERE id=?", (a.id,))
-        print("done", a.id)
+        print("メール #%d を対応済みにしました" % a.id)
 
 
 def cmd_site(a, conn):
@@ -400,12 +406,12 @@ def cmd_handoff(a, conn):
 def cmd_disk(a, conn):
     if a.sub == "status":
         cfg = disk.load_config()
-        print("free %.1fGB" % (disk.free_bytes() / disk.GB), disk.alerts(cfg) or "")
+        print("空き %.1fGB" % (disk.free_bytes() / disk.GB), disk.alerts(cfg) or "")
     elif a.sub == "plan":
         mpath, _j, data = disk.plan(conn, actor=a.actor or "claude:disk")
         print(mpath.read_text(encoding="utf-8"))
     elif a.sub == "request":
-        print("approval #%d requested (decide: bin/fcmacc --actor human:<name> approval approve <id>)"
+        print("承認 #%d を依頼しました（決めるのは人：bin/fcmacc --actor human:<名前> approval approve <番号>）"
               % disk.request(conn, actor=a.actor or "claude:disk"))
     elif a.sub == "apply":
         print(json.dumps(disk.apply(conn, a.id, actor=a.actor or "claude:disk"), ensure_ascii=False))
@@ -418,7 +424,7 @@ def cmd_approval(a, conn):
                     ["id", "status", "task_id", "requested_by", "decided_by", "action", "reason"])
     else:
         tasks.decide_approval(conn, a.id, a.sub == "approve", a.actor or "")
-        print(a.sub, a.id)
+        print("承認 #%d を%s" % (a.id, "承認しました" if a.sub == "approve" else "却下しました"))
 
 
 def cmd_review(a, conn):
@@ -426,7 +432,7 @@ def cmd_review(a, conn):
     if a.sub == "packet":
         ids = [int(x) for x in a.tasks.split(",")] if a.tasks else None
         path, ids = relay.packet(conn, ids, actor=a.actor or "claude:relay")
-        print("no task in review" if not path else "%s (tasks %s)" % (path, ", ".join("#%d" % i for i in ids)))
+        print("レビュー待ちのタスクはありません" if not path else "%s（対象 %s）" % (path, "、".join("#%d" % i for i in ids)))
     else:
         text = sys.stdin.read() if a.file in (None, "-") else open(a.file, encoding="utf-8").read()
         print(json.dumps(relay.import_verdicts(conn, text, reviewer=a.reviewer, actor=a.actor), ensure_ascii=False))
@@ -443,7 +449,7 @@ def cmd_report(a, conn):
             if kind == "morning":
                 report.write_and_notify(conn, notifier=lambda t, m: None, actor=a.actor or "scheduler")
             path, used_ai = secretary.write_and_notify(conn, kind, actor=a.actor or "scheduler")
-            print(path, "ai" if used_ai else "plain")
+            print(path, "（AIで要約）" if used_ai else "（AIなし）")
         else:
             print(secretary.brief(conn, kind)[0])
         return
@@ -469,7 +475,7 @@ def cmd_backup(a, conn):
     if a.sub == "now":
         dest = db.backup(conn)
         ok, d = db.drill(dest, conn)
-        print("backup:", dest, "| restore drill:", "OK" if ok else "FAILED", json.dumps(d["counts"]))
+        print("バックアップ：", dest, "｜復元訓練：", "合格" if ok else "失敗", json.dumps(d["counts"]))
         audit.log(conn, _actor(a), "system.backup", "database backup created, restore drill %s" % ("ok" if ok else "FAILED"),
                   detail=d)
         if not ok:
@@ -479,19 +485,19 @@ def cmd_backup(a, conn):
         files = sorted(paths.BACKUP_DIR.glob("fcmacc-*.db"))
         src = a.file or (files[-1] if files else None)
         if not src:
-            sys.exit("no backup found")
+            sys.exit("バックアップが見つかりません")
         ok, d = db.drill(src, conn)
         print(json.dumps({"ok": ok, **d}, ensure_ascii=False, indent=1))
         sys.exit(0 if ok else 1)
     elif a.sub == "restore":
         db.restore(a.file)
-        print("restored from", a.file)
+        print("復元しました：", a.file)
 
 
 def cmd_recover(a, conn):
     n = tasks.requeue_expired(conn)
     ok, msg = audit.verify(conn)
-    print("requeued expired leases:", n, "| integrity:", db.integrity_check(conn), "| audit:", msg)
+    print("期限切れで待ち行列に戻したタスク：", n, "｜整合性：", db.integrity_check(conn), "｜監査ログ：", msg)
 
 
 def main(argv=None):

@@ -47,7 +47,8 @@
 
 ### タスクの所有権
 - 列：`owner_session_id`・`claimed_by`（worker_id）・`status`・`claimed_at`・`heartbeat_at`・`lease_until`（lease_expires_at）・`progress`・`attempts`（retry_count）・`depends_on`（dependencies）。同じ名前で見られるビュー `task_ownership` もあります。
-- `task start N` は `tasks.claim_for_session` で、`BEGIN IMMEDIATE` の中で確認と更新を一度に行います。他の生きている所有者がいれば `NOT STARTED`（終了コード3）で拒否します。
+- `task start N` は `tasks.claim_for_session` で、`BEGIN IMMEDIATE` の中で確認と更新を一度に行います。他の生きている所有者がいれば「開始できません：…」（終了コード3）で拒否します。
+- 利用者向けの一言（結果・拒否の理由・案内）は日本語です（#25）。成否は終了コードで判定し、文言では判定しません。表形式の行・JSON・`BLOCKED: #番号 理由` の書式・監査ログの要約は変えていません。
 - 所有の期限は45分です。所有しているセッションのフック（PostToolUse の心拍は1分に1回まで、UserPromptSubmit、Stop）が延長します。
 - セッションが異常終了すると心拍が止まり、期限が切れます。そのあとは次のどちらかが引き継ぎます。
   - 別のセッション：`task start` で引き継ぎます（`task.takeover` を記録）。

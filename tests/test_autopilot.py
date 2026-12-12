@@ -416,8 +416,8 @@ class TestMechanics(AutopilotCase):
                 cli.main(["goal", "status"])
                 cli.main(["session", "show"])
                 cli.main(["goal", "clear"])
-            self.assertIn("no goal for session cli-session", out.getvalue())
-            self.assertIn("has no role", out.getvalue())
+            self.assertIn("会話 cli-session にゴールはありません", out.getvalue())
+            self.assertIn("には役割がありません（相談）", out.getvalue())
         finally:
             del os.environ["FCMACC_SESSION_ID"]
             paths.DB_PATH = saved_db
@@ -431,13 +431,46 @@ class TestMechanics(AutopilotCase):
         saved_db = paths.DB_PATH
         paths.DB_PATH = Path(self.db_path)
         try:
-            for tid, expect in ((a, "approval list"), (9999, "does not exist")):
+            for tid, expect in ((a, "approval list"), (9999, "タスク #9999 はありません")):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
                     cli.main(["task", "start", str(tid), "--session", MAIN])
                 self.assertEqual(cm.exception.code, 3)
-                self.assertIn("NOT STARTED", out.getvalue())
+                self.assertIn("開始できません：", out.getvalue())
                 self.assertIn(expect, out.getvalue())
+        finally:
+            paths.DB_PATH = saved_db
+
+    def test_status_words_are_japanese_with_the_raw_value(self):
+        self.assertEqual(tasks.status_ja("review"), "レビュー待ち（review）")
+        self.assertEqual(tasks.status_ja("blocked_approval"), "保留・承認待ち（blocked_approval）")
+        self.assertEqual(tasks.status_ja("something_new"), "something_new")       # unknown: as is
+
+    def test_cli_results_and_refusals_are_japanese(self):
+        from fcmacc import cli
+        import contextlib
+        import io
+        saved_db = paths.DB_PATH
+        paths.DB_PATH = Path(self.db_path)
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli.main(["task", "add", "日本語化の確認"])
+            tid = int(out.getvalue().split("#")[1].split()[0])
+            self.assertEqual(out.getvalue().strip(), "タスク #%d を積みました" % tid)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+                cli.main(["task", "resume", str(tid)])                        # queued: nothing to resume
+            self.assertEqual(cm.exception.code, 3)
+            self.assertEqual(out.getvalue().strip(),
+                             "戻せません：タスク #%d は保留ではありません（状態：待ち行列（queued））。" % tid)
+            self.conn.execute("UPDATE tasks SET status='review' WHERE id=?", (tid,))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                cli.main(["task", "start", str(tid), "--session", MAIN])
+            self.assertIn("開いていません（状態：レビュー待ち（review））", out.getvalue())
+            self.assertIn("別ベンダーのレビュー待ちです", out.getvalue())
+            self.assertNotRegex(out.getvalue(), r"NOT |Waiting|is not open")
         finally:
             paths.DB_PATH = saved_db
 

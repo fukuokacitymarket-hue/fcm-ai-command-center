@@ -11,6 +11,15 @@ SESSION_LEASE_SECONDS = 45 * 60    # renewed by the owning session's hooks (hear
 UNBOUND_LEASE_SECONDS = 6 * 3600   # a claim with no session id cannot send heartbeats
 
 
+STATUS_JA = {"queued": "待ち行列", "claimed": "作業中", "review": "レビュー待ち", "done": "完了",
+             "failed": "失敗", "blocked_approval": "保留・承認待ち"}
+
+
+def status_ja(status):
+    """'review' -> 'レビュー待ち（review）': the Japanese word for people, the raw value for commands."""
+    return "%s（%s）" % (STATUS_JA[status], status) if status in STATUS_JA else str(status)
+
+
 class TaskOwned(Exception):
     """The task is owned by another live session or worker: do not touch it."""
 
@@ -88,20 +97,20 @@ def claim_for_session(conn, task_id, worker_id, session_id=None, lease_seconds=N
     try:
         t = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
         if not t:
-            raise ValueError("task #%s does not exist" % task_id)
+            raise ValueError("タスク #%s はありません" % task_id)
         if t["status"] not in ("queued", "claimed"):
-            raise ValueError("task #%d is not open (%s)" % (task_id, t["status"]))
+            raise ValueError("タスク #%d は開いていません（状態：%s）" % (task_id, status_ja(t["status"])))
         if t["risk"] == "L2":
-            raise PermissionError("L2 tasks need a human (docs/05)")
+            raise PermissionError("L2 のタスクは人が扱います（docs/05）")
         if not _deps_done(conn, t["depends_on"]):
-            raise ValueError("task #%d waits for its dependencies %s" % (task_id, t["depends_on"]))
+            raise ValueError("タスク #%d は前提タスク %s の完了待ちです" % (task_id, t["depends_on"]))
         previous = None
         if t["status"] == "claimed":
             alive = (t["lease_until"] or 0) > now
             mine = (session_id and t["owner_session_id"] == session_id) or (
                 not t["owner_session_id"] and not session_id and t["claimed_by"] == worker_id)
             if alive and not mine:
-                raise TaskOwned("task #%d is owned by %s (lease until %s)" % (
+                raise TaskOwned("タスク #%d は %s が作業中です（期限 %s）" % (
                     task_id, t["owner_session_id"] or t["claimed_by"],
                     time.strftime("%H:%M", time.localtime(t["lease_until"]))))
             if not mine:
@@ -175,7 +184,7 @@ def requeue_expired(conn):
 def submit_for_review(conn, task_id, worker, result, handoff, reviewer):
     """Work done; an independent reviewer (different agent) must accept it."""
     if reviewer == worker:
-        raise ValueError("reviewer must differ from the worker (independent review)")
+        raise ValueError("レビュー担当は作業者と別にしてください（独立レビュー）")
     conn.execute(
         "UPDATE tasks SET status='review', result=?, handoff=?, reviewer=?, lease_until=NULL, owner_session_id=NULL, "
         "updated_at=? WHERE id=?",
@@ -202,9 +211,9 @@ def same_vendor(a, b):
 def review(conn, task_id, reviewer, accept, notes=""):
     t = get(conn, task_id)
     if t["reviewer"] and t["reviewer"] != reviewer:
-        raise ValueError("task #%d is assigned to reviewer %s" % (task_id, t["reviewer"]))
+        raise ValueError("タスク #%d のレビュー担当は %s です" % (task_id, t["reviewer"]))
     if same_vendor(t["claimed_by"], reviewer):
-        raise ValueError("self-review is not allowed (%s reviewing work by %s)" % (reviewer, t["claimed_by"]))
+        raise ValueError("同じ系統のAIはレビューできません（%s が %s の作業をレビュー）" % (reviewer, t["claimed_by"]))
     status = "done" if accept else "queued"
     conn.execute("UPDATE tasks SET status=?, updated_at=? WHERE id=?", (status, time.time(), task_id))
     audit.log(conn, reviewer, "task.reviewed", "task #%d %s" % (task_id, "accepted" if accept else "rejected"),
@@ -251,16 +260,16 @@ def resume(conn, task_id, actor, reason=""):
     """
     t = get(conn, task_id)
     if not t:
-        raise ValueError("task #%s does not exist" % task_id)
+        raise ValueError("タスク #%s はありません" % task_id)
     if t["status"] != "blocked_approval":
-        raise ValueError("task #%d is not set aside (%s)" % (task_id, t["status"]))
+        raise ValueError("タスク #%d は保留ではありません（状態：%s）" % (task_id, status_ja(t["status"])))
     pending = conn.execute("SELECT id FROM approvals WHERE task_id=? AND status='pending' ORDER BY id",
                            (task_id,)).fetchall()
     if pending:
-        raise ValueError("task #%d waits for approval #%d: a human decides it with `approval approve %d`"
+        raise ValueError("タスク #%d は承認 #%d の判断待ちです。人が `approval approve %d` で決めます"
                          % (task_id, pending[0]["id"], pending[0]["id"]))
     if t["risk"] == "L2" and not actor.startswith("human:"):
-        raise PermissionError("L2 tasks are resumed by a human (docs/05)")
+        raise PermissionError("L2 のタスクを戻せるのは人だけです（docs/05）")
     conn.execute("UPDATE tasks SET status='queued', claimed_by=NULL, owner_session_id=NULL, lease_until=NULL, "
                  "updated_at=? WHERE id=? AND status='blocked_approval'", (time.time(), task_id))
     audit.log(conn, actor, "task.resume", "task #%d back in the queue: %s" % (task_id, reason or "理由の記載なし"),
@@ -269,7 +278,7 @@ def resume(conn, task_id, actor, reason=""):
 
 def decide_approval(conn, approval_id, approve, human):
     if not human.startswith("human:"):
-        raise PermissionError("only a human (actor 'human:<name>') may decide approvals")
+        raise PermissionError("承認を決められるのは人（actor が 'human:<名前>'）だけです")
     a = conn.execute("SELECT * FROM approvals WHERE id=?", (approval_id,)).fetchone()
     status = "approved" if approve else "rejected"
     conn.execute("UPDATE approvals SET status=?, decided_by=?, decided_at=? WHERE id=?",
