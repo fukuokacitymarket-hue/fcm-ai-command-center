@@ -79,7 +79,8 @@ def stuck_on_deps(conn):
     """[(task row, reasons)] for queued tasks whose prerequisites can never finish (#46): a prerequisite
     failed, was cancelled, does not exist, or is itself stuck that way. Such a task waits forever."""
     rows = {r["id"]: r for r in conn.execute("SELECT id, title, status, depends_on FROM tasks")}
-    stuck = {}
+    stuck = {i: ["前提が循環している"] for i, r in rows.items()   # A waits for B, B waits for A (directly or not)
+             if r["status"] == "queued" and _in_cycle(rows, i)}
     changed = True
     while changed:
         changed = False
@@ -99,6 +100,23 @@ def stuck_on_deps(conn):
                 stuck[r["id"]] = reasons
                 changed = True
     return [(rows[i], stuck[i]) for i in sorted(stuck)]
+
+
+def _in_cycle(rows, start):
+    """True when following not-done prerequisites from start leads back to start."""
+    seen, todo = set(), [start]
+    while todo:
+        cur = rows.get(todo.pop())
+        if cur is None:
+            continue
+        for d in json.loads(cur["depends_on"] or "[]"):
+            if d == start:
+                return True
+            dep = rows.get(d)
+            if dep is not None and dep["status"] != "done" and d not in seen:
+                seen.add(d)
+                todo.append(d)
+    return False
 
 
 def claim(conn, worker, task_classes=None, lease_seconds=LEASE_SECONDS, risks=None):

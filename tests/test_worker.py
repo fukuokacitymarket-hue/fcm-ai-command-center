@@ -241,6 +241,15 @@ class TestBreaker(Base):
         self.assertIn("#%d Aを待つ" % b, text)
         self.conn.execute("UPDATE tasks SET status='cancelled' WHERE id=?", (a,))
         self.assertIn("取消", dict((s["id"], w) for s, w in tasks.stuck_on_deps(self.conn))[b][0])
+        x = tasks.add(self.conn, "循環X")
+        y = tasks.add(self.conn, "循環Y", depends_on=[x])
+        z = tasks.add(self.conn, "Yを待つ", depends_on=[y])
+        self.conn.execute("UPDATE tasks SET depends_on=? WHERE id=?", (json.dumps([y]), x))
+        stuck = dict((s["id"], w) for s, w in tasks.stuck_on_deps(self.conn))
+        self.assertEqual(stuck[x], ["前提が循環している"])
+        self.assertEqual(stuck[y], ["前提が循環している"])
+        self.assertIn(z, stuck)
+        self.assertNotIn(e, stuck)
 
 
 class TestWorker(Base):
