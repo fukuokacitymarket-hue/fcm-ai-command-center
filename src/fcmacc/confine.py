@@ -96,6 +96,23 @@ def run_tests(cmd, cwd, timeout, confine=True):
     return subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout)
 
 
+SUITE_CMD = ["python3", "-m", "unittest", "discover", "-s", "tests"]
+
+
+def suite(cwd, timeout=1200):
+    """Run the whole test suite of cwd inside the sandbox (bin/fcmacc confine check --tests, #32).
+    After a change to profile(), this shows whether the tests still pass under the new rules: the
+    submit and merge of that change itself ran under the old ones."""
+    import re
+    p = run(SUITE_CMD, cwd, timeout)
+    if p.returncode == UNAVAILABLE:
+        return {"available": False, "ok": False, "reason": p.stderr}
+    out = (p.stdout or "") + (p.stderr or "")
+    ran = re.findall(r"^Ran (\d+) tests?", out, re.M)
+    return {"available": True, "ok": p.returncode == 0, "ran": int(ran[-1]) if ran else 0,
+            "returncode": p.returncode, "tail": "\n".join(out.strip().splitlines()[-15:])}
+
+
 def selfcheck(cwd):
     """What the sandbox actually stops, checked with small probes (bin/fcmacc confine check)."""
     if not available():

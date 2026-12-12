@@ -391,6 +391,16 @@ def cmd_confine(a, conn):
     with tempfile.TemporaryDirectory(prefix="fcmacc-confine-check-") as d:
         out = confine.selfcheck(d)
     print(json.dumps(out, ensure_ascii=False))
+    if out.get("ok") and getattr(a, "tests", False):                  # #32: the whole suite, inside
+        where = a.dir or str(paths.ROOT)
+        res = confine.suite(where)
+        if not res["available"]:
+            print("テスト一式：サンドボックスが使えないため実行しなかった")
+        else:
+            print("テスト一式（%s）：%s、%d件" % (where, "合格" if res["ok"] else "不合格", res["ran"]))
+            if not res["ok"]:
+                print(res["tail"])
+        out["ok"] = res["ok"]
     if not out.get("ok"):
         raise SystemExit(1)
 
@@ -668,6 +678,8 @@ def build_parser():
     x.add_argument("--reviewer", default="muse", help="判定の記録に使うレビュー担当（既定 muse）")
     x = sp.add_parser("confine", help="作業用ブランチのテストを包むサンドボックスを確かめる（docs/14、#23）")
     x.add_argument("sub", choices=["check"], help="操作")
+    x.add_argument("--tests", action="store_true", help="テスト一式も包んだ中で走らせる（#32）")
+    x.add_argument("--dir", help="--tests のとき：テストを走らせるフォルダ（既定はリポジトリ）")
     x = sp.add_parser("handoff", help="handoff/CURRENT.md が2,000トークン以内か確かめる")
     x.add_argument("sub", choices=["check"], help="操作")
     x = sp.add_parser("disk", help="ディスクの監視と、承認つきのバックアップ整理（docs/13）")

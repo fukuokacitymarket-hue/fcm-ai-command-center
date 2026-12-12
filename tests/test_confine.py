@@ -41,6 +41,15 @@ class TestProfile(unittest.TestCase):
         self.assertEqual(confine._q('/a"b'), '"/a\\"b"')
 
 
+def fake_suite(d, ok):
+    """A tiny project with one passing (or failing) test, to run confine.suite on (#32)."""
+    (Path(d) / "tests").mkdir()
+    (Path(d) / "tests" / "test_x.py").write_text(
+        "import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(%s)\n"
+        "    def test_b(self):\n        pass\n" % ok, encoding="utf-8")
+    return d
+
+
 class TestUnavailable(unittest.TestCase):
     def setUp(self):
         self.saved = dict(confine._probe)
@@ -59,6 +68,12 @@ class TestUnavailable(unittest.TestCase):
             self.assertIn("sandbox-exec", p.stderr)
             self.assertEqual(confine.selfcheck(d), {"available": False, "ok": False})
 
+    def test_suite_is_not_run_when_the_sandbox_cannot_be_applied(self):          # #32
+        with tempfile.TemporaryDirectory() as d:
+            res = confine.suite(fake_suite(d, ok=True))
+        self.assertEqual((res["available"], res["ok"]), (False, False))
+        self.assertIn("sandbox-exec", res["reason"])
+
     def test_confine_off_runs_plainly(self):
         with tempfile.TemporaryDirectory() as d:
             p = confine.run_tests(["touch", "ran"], d, 30, confine=False)
@@ -73,6 +88,15 @@ class TestRealSandbox(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         self.assertEqual((out["write_inside"], out["write_home"], out["network"]), ("allowed", "blocked", "blocked"))
         self.assertEqual((out["read_home"], out["git_runs"]), ("blocked", "allowed"))   # #31
+
+    def test_suite_runs_inside_and_reports(self):                               # #32
+        with tempfile.TemporaryDirectory() as d:
+            res = confine.suite(fake_suite(d, ok=True))
+        self.assertEqual((res["available"], res["ok"], res["ran"]), (True, True, 2), res)
+        with tempfile.TemporaryDirectory() as d:
+            res = confine.suite(fake_suite(d, ok=False))
+        self.assertEqual((res["ok"], res["ran"]), (False, 2))
+        self.assertIn("FAILED", res["tail"])
 
 
 if __name__ == "__main__":
