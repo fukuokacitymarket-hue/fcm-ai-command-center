@@ -17,6 +17,7 @@
 - 公式サイトの規定集：[docs/12-site-rules.md](docs/12-site-rules.md)
 - ディスクの監視と整理（承認制）：[docs/13-disk.md](docs/13-disk.md)
 - 自動継続とClaude Codeの設定：[docs/14-autopilot.md](docs/14-autopilot.md)
+- NEXT FOOD（飲食出店者紹介）投稿画像の作り方：[docs/17-next-food.md](docs/17-next-food.md)
 - 設計判断：[docs/adr/](docs/adr/)
 - **作業規約（全AI共通）**：[AGENTS.md](AGENTS.md) ／ **現在地**：[handoff/CURRENT.md](handoff/CURRENT.md)
 

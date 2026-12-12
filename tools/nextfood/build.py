@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""NEXT FOOD（飲食出店者紹介）画像の生成。標準ライブラリだけで動く（docs/15-next-food.md）。
+"""NEXT FOOD（飲食出店者紹介）画像の生成。標準ライブラリだけで動く（docs/17-next-food.md）。
 
   python3 tools/nextfood/build.py fetch  <event.json>   提出ロゴを素材庫へ保存（既にあれば再利用）
   python3 tools/nextfood/build.py render <event.json>   PNG・確認用一覧・編集用SVGを書き出す
   python3 tools/nextfood/build.py check  <event.json>   書き出したPNGの寸法・掲載店舗を検証
 
-event.json の形は docs/15-next-food.md を参照。画像の合成は macOS 標準の CoreGraphics
+event.json の形は docs/17-next-food.md を参照。画像の合成は macOS 標準の CoreGraphics
 （tools/nextfood/imgtool.swift → data/bin/fcm-imgtool）で行う。外部URLには依存しない。
 """
 import json
@@ -93,7 +93,7 @@ def date_layers(tpl, date_text, base):
     g = d["glyphs"]
     missing = [c for c in date_text if c not in g]
     if missing:
-        raise SystemExit(f"日付の文字 {missing} が雛形の glyphs にありません（docs/15 の「日付の文字」を参照）")
+        raise SystemExit(f"日付の文字 {missing} が雛形の glyphs にありません（docs/17 の「日付の文字」を参照）")
     m = d["margin"]
     # 文字の並び（左端からの位置）を計算
     pieces, x, prev = [], 0, None
@@ -194,6 +194,19 @@ def render(ev, tpl):
             spec = page_spec(ev, tpl, [], bg)
             compose(spec, work)
         svg_source(ev, tpl, keys, bg, src_dir / f"{prefix}_{i}.svg")
+    # Canva 取り込み用：各店舗のタイル（PNGと同じ切り出し・余白・背景色の正方形）
+    tile_dir = ev["_dir"] / "素材" / "02_タイル画像_Canva取り込み用"
+    tile_dir.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for keys in pages:
+        for key in keys:
+            n += 1
+            v = ev["vendors"][key]
+            safe = "".join(c for c in v["name"] if c not in '/\\:*?"<>|')
+            L = tile_layer(ev, key, [0, 0, 1400, 1400])
+            if L.get("pad"):
+                L["pad"] = round(L["pad"] * 1400 / tpl["tiles"][0][2])
+            compose({"width": 1400, "height": 1400, "out": str(tile_dir / f"{n:02d}_{safe}.png"), "layers": [L]}, work)
     # 確認用一覧
     W, H = tpl["size"]
     tw, th = 540, round(540 * H / W)
@@ -205,6 +218,16 @@ def render(ev, tpl):
     compose(sheet, work)
     for m in made:
         print("wrote", m)
+
+
+def cover_cut(v, iw, ih):
+    """枠に「cover」で入れると画像の端が切れる割合（0〜1）。正方形（±2%）なら 0。
+    正方形でないロゴは切らずに contain＋bg（地色）で周囲を塗り足すのが決まり（docs/17）。"""
+    if v.get("fit", "cover") != "cover":
+        return 0.0
+    w, h = (v["crop"][2], v["crop"][3]) if v.get("crop") else (iw, ih)
+    r = max(w, h) / min(w, h)
+    return 0.0 if r <= 1.02 else 1 - 1 / r
 
 
 def check(ev, tpl):
@@ -220,6 +243,10 @@ def check(ev, tpl):
             print(f.name, w, h)
     for k in keys:
         assert vendor_src(ev, k).exists(), f"素材がありません: {k}"
+        iw, ih = map(int, imgtool("info", vendor_src(ev, k)).split())
+        cut = cover_cut(ev["vendors"][k], iw, ih)
+        assert not cut, (f"{ev['vendors'][k]['name']}: 正方形でない画像を cover で入れると {cut:.0%} 切れます。"
+                         "fit を contain にして bg に地色を指定し、周囲を塗り足してください")
     print(f"OK: {len(keys)}店舗 / {len(ev['pages'])}枚 / 重複なし / 参加確定と一致")
 
 
