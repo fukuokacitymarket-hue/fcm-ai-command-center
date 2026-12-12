@@ -130,7 +130,7 @@ class TestAutoMerge(Base):
         self.origin = origin
         self.saved_cfg = worker.load_config
         base = self.saved_cfg()
-        self.cfg = dict(base, auto_merge=True, remote="origin", merge_test_cmd=["true"])
+        self.cfg = dict(base, auto_merge=True, remote="origin", merge_test_cmd=["true"], confine_tests=False)
         worker.load_config = lambda: dict(self.cfg)
 
     def tearDown(self):
@@ -249,6 +249,26 @@ class TestAutoMerge(Base):
         t = tasks.get(self.conn, tid)
         self.assertEqual(t["attempts"], 2)
         self.assertIn("テストが不合格", t["merge_note"])
+        self.assertNotIn("task", self.origin_log())
+
+    def test_merge_waits_when_the_test_sandbox_is_unavailable(self):
+        from fcmacc import confine
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)                  # exec -> review
+        saved = dict(confine._probe)
+        confine._probe["ok"] = False
+        self.cfg["confine_tests"] = True
+        try:
+            out = worker.run(self.conn, live=True, max_tasks=1)
+        finally:
+            confine._probe.clear()
+            confine._probe.update(saved)
+        self.assertIn({"task": tid, "merge": "no-sandbox"}, out["steps"])
+        t = tasks.get(self.conn, tid)
+        self.assertIsNone(t["merged_at"])                                # not merged, not pushed
+        self.assertEqual(t["attempts"], 1)                               # and not sent back to rework
+        self.assertIn("テスト未実行", t["merge_note"])
         self.assertNotIn("task", self.origin_log())
 
     def conflicting_main(self):

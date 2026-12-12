@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adapters, audit, autopilot, breaker, curate, db, handoff, ingest, mail, mcp_server, memory, paths, disk, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
+from . import (adapters, audit, autopilot, breaker, confine, curate, db, handoff, ingest, mail, mcp_server, memory, paths, disk, receipts, report, router, schedule, secretary, sitekb, statements, tasks,
                usage, watch, worker)
 
 
@@ -379,6 +379,16 @@ def cmd_site(a, conn):
                                  "FROM site_pages ORDER BY url").fetchall(), ["url", "title", "chars", "fetched"])
 
 
+def cmd_confine(a, conn):
+    """Probe what the test sandbox stops (writes outside, network, ~/.ssh). Exit 1 unless it holds."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="fcmacc-confine-check-") as d:
+        out = confine.selfcheck(d)
+    print(json.dumps(out, ensure_ascii=False))
+    if not out.get("ok"):
+        raise SystemExit(1)
+
+
 def cmd_handoff(a, conn):
     n, lim, over = handoff.check()
     print("handoff/CURRENT.md: 約%dトークン（上限%d）%s" % (n, lim, "【超過】" if over else "OK"))
@@ -562,6 +572,8 @@ def main(argv=None):
     x = sp.add_parser("review", help="review relay for reviewers without an API, e.g. Muse (docs/08)")
     x.add_argument("sub", choices=["packet", "import"]); x.add_argument("file", nargs="?")
     x.add_argument("--tasks", help="comma-separated task ids (packet)"); x.add_argument("--reviewer", default="muse")
+    x = sp.add_parser("confine", help="check the sandbox the task-branch tests run in (docs/14, #23)")
+    x.add_argument("sub", choices=["check"])
     x = sp.add_parser("handoff", help="check handoff/CURRENT.md stays within 2,000 tokens")
     x.add_argument("sub", choices=["check"])
     x = sp.add_parser("disk", help="disk watch and approval-gated backup clean-up (docs/13)")
@@ -604,7 +616,7 @@ def main(argv=None):
      "usage": cmd_usage, "route": cmd_route, "run": cmd_run, "backup": cmd_backup, "recover": cmd_recover,
      "schedule": cmd_schedule, "mcp": cmd_mcp, "ingest": cmd_ingest,
      "worker": cmd_worker, "report": cmd_report, "agents": cmd_agents,
-     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "handoff": cmd_handoff, "approval": cmd_approval,
+     "receipt": cmd_receipt, "statement": cmd_statement, "mail": cmd_mail, "site": cmd_site, "disk": cmd_disk, "handoff": cmd_handoff, "confine": cmd_confine, "approval": cmd_approval,
      "goal": cmd_goal, "session": cmd_session, "hook": cmd_hook, "review": cmd_review}[a.cmd](a, conn)
 
 

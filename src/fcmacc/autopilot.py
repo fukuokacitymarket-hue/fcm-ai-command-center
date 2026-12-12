@@ -31,7 +31,7 @@ import re
 import subprocess
 import time
 
-from . import audit, breaker, paths, tasks, usage
+from . import audit, breaker, confine, paths, tasks, usage
 
 CONFIG = paths.ROOT / "config" / "autopilot.json"
 PROJECT_GOAL_KEY = "project_goal"
@@ -47,7 +47,7 @@ STOP_PROMPT_RE = re.compile(r"^\s*(止めて|とめて|停止|中止|中断|や�
 DEFAULTS = {"verify_cmd": ["python3", "-m", "unittest", "discover", "-s", "tests"], "verify_timeout": 900,
             "max_continuations_per_session": 25, "max_continuations_per_day": 80, "max_stall": 2,
             "max_same_answer": 1, "repeat_similarity": 0.9, "max_verify_failures": 2,
-            "reviewer": "codex", "body_chars": 1500}
+            "reviewer": "codex", "body_chars": 1500, "confine_tests": True}
 
 
 def load_config():
@@ -259,9 +259,9 @@ def _daily(conn, now, add=0):
 
 
 def run_verify(cfg, cwd=None):
+    """The completion tests, inside the macOS sandbox (confine.py, #23) unless confine_tests is off."""
     cfg = _cfg(cfg)
-    p = subprocess.run(cfg["verify_cmd"], cwd=str(cwd or paths.ROOT), capture_output=True, text=True,
-                       timeout=cfg["verify_timeout"])
+    p = confine.run_tests(cfg["verify_cmd"], cwd or paths.ROOT, cfg["verify_timeout"], cfg["confine_tests"])
     tail = (p.stderr or p.stdout or "")[-600:]
     return p.returncode == 0, tail
 

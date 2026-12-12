@@ -20,7 +20,8 @@ paths.RECORDS_DIR = Path(tempfile.mkdtemp(prefix="fcmacc-rec-")) / "records"  # 
 
 CFG = {"verify_cmd": ["true"], "verify_timeout": 60, "max_continuations_per_session": 5,
        "max_continuations_per_day": 80, "max_stall": 2, "max_same_answer": 1, "repeat_similarity": 0.9,
-       "max_verify_failures": 2, "reviewer": "codex", "body_chars": 200}
+       "max_verify_failures": 2, "reviewer": "codex", "body_chars": 200,
+       "confine_tests": False}                       # test_confine.py covers the sandbox itself
 MAIN, SIDE, OTHER = "main-session-0001", "side-session-0002", "other-session-0003"
 
 

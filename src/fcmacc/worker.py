@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 import time
 
-from . import adapters, audit, breaker, paths, router, tasks, usage
+from . import adapters, audit, breaker, confine, paths, router, tasks, usage
 
 DIFF_CHARS = 30000
 NEEDS_APPROVAL = re.compile(r"^NEEDS_APPROVAL:\s*(.+)$", re.M)
@@ -113,6 +113,12 @@ def resolve_prompt(t, files):
 """ % (t["id"], "、".join(files), t["id"], t["title"])
 
 
+def run_branch_tests(cfg, path, timeout=1200):
+    """A task branch's tests, inside the macOS sandbox unless confine_tests is off (confine.py, #23)."""
+    return confine.run_tests(cfg.get("merge_test_cmd", ["python3", "-m", "unittest", "discover", "-s", "tests"]),
+                             path, timeout, cfg.get("confine_tests", True))
+
+
 def _try_resolve(conn, t, cfg, path, actor):
     """Let an agent other than the reviewer resolve a merge conflict in the task worktree.
 
@@ -134,8 +140,7 @@ def _try_resolve(conn, t, cfg, path, actor):
     if _git(["diff", "--name-only", "--diff-filter=U"], path).strip():
         return "衝突が残った"
     _git(["commit", "-q", "--no-edit"], path)
-    test = subprocess.run(cfg.get("merge_test_cmd", ["python3", "-m", "unittest", "discover", "-s", "tests"]),
-                          cwd=str(path), capture_output=True, text=True, timeout=1200)
+    test = run_branch_tests(cfg, path)
     if test.returncode != 0:
         return "衝突解消後のテストが不合格：" + (test.stderr or test.stdout)[-300:]
     note = "%s（%s）：%s。再レビュー待ち" % (RESOLVED_MARK, resolver, "、".join(files))
@@ -172,8 +177,10 @@ def merge_one(conn, t, cfg, actor):
         _git(["merge", "--abort"], path, check=False)
         _rework(conn, t, actor, why if "衝突" in why else "最新のmainと衝突：" + why)
         return "conflict"
-    test = subprocess.run(cfg.get("merge_test_cmd", ["python3", "-m", "unittest", "discover", "-s", "tests"]),
-                          cwd=str(path), capture_output=True, text=True, timeout=1200)
+    test = run_branch_tests(cfg, path)
+    if test.returncode == confine.UNAVAILABLE:     # not the branch's fault: nothing pushed, the next run retries
+        conn.execute("UPDATE tasks SET merge_note=? WHERE id=?", ("テスト未実行（次回再試行）：" + test.stderr[:200], t["id"]))
+        return "no-sandbox"
     if test.returncode != 0:
         _rework(conn, t, actor, "取り込み後のテストが不合格：" + (test.stderr or test.stdout)[-400:])
         return "tests-failed"
