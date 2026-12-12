@@ -331,6 +331,32 @@ class TestBackup(unittest.TestCase):
         target = os.path.join(TMP, "restored.db")
         r = db.restore(f, target)
         self.assertEqual(r.execute("SELECT title FROM tasks").fetchone()[0], "keep me")
+        self.assertIsNone(r.kept)                                            # nothing was there before
+
+    def test_restore_keeps_the_replaced_db_and_files_are_owner_only(self):    # #44
+        import stat
+        c = fresh()
+        tasks.add(c, "古いバックアップの内容")
+        f = db.backup(c, dest_dir=os.path.join(TMP, "bk3"))
+        live_path = os.path.join(TMP, "live44.db")
+        live = db.open_db(live_path)
+        tasks.add(live, "復元で消えるはずの今の内容")
+        tasks.add(live, "もう一件")
+        self.assertEqual(stat.S_IMODE(os.stat(live_path).st_mode), 0o600)
+        keep = os.path.join(TMP, "keep44")
+        r = db.restore(f, live_path, keep_dir=keep)
+        self.assertEqual([x[0] for x in r.execute("SELECT title FROM tasks")], ["古いバックアップの内容"])
+        self.assertTrue(r.kept.name.startswith("prerestore-fcmacc-"))
+        self.assertEqual(stat.S_IMODE(os.stat(r.kept).st_mode), 0o600)
+        old = db.connect(r.kept)
+        self.assertEqual(old.execute("SELECT count(*) FROM tasks").fetchone()[0], 2)   # undo is possible
+        for side in ("-wal", "-shm", "-journal"):
+            p = live_path + side
+            if os.path.exists(p):
+                self.assertEqual(stat.S_IMODE(os.stat(p).st_mode) & 0o077, 0, p)
+        os.chmod(live_path, 0o644)                                          # an old DB left readable
+        db.connect(live_path)
+        self.assertEqual(stat.S_IMODE(os.stat(live_path).st_mode), 0o600)
 
     def test_restore_drill(self):
         c = fresh()

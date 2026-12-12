@@ -516,8 +516,14 @@ def cmd_backup(a, conn):
         print(json.dumps({"ok": ok, **d}, ensure_ascii=False, indent=1))
         sys.exit(0 if ok else 1)
     elif a.sub == "restore":
-        db.restore(a.file)
+        r = db.restore(a.file)
+        ok, msg = audit.verify(r)
+        # #44: the restore itself is recorded in the restored DB (the replaced one is kept aside)
+        audit.log(r, _actor(a), "db.restore", "database restored from %s (previous DB kept at %s)" % (
+            a.file, r.kept or "-"), detail={"source": str(a.file), "kept": str(r.kept or ""), "audit_ok": ok})
         print("復元しました：", a.file)
+        print("復元前の DB の控え：", r.kept or "なし（空の DB だった）")
+        print("復元した DB の監査ログ：", msg)
 
 
 def cmd_recover(a, conn):
