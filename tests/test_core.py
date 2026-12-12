@@ -56,6 +56,9 @@ class TestRedact(unittest.TestCase):
             "暗証番号: 1234": "1234",
             "マイナンバー：123412341234": "123412341234",
             "番号は 1234-5678-9012 です": "1234-5678-9012",
+            "DB_PASSWORD=hunter2x": "hunter2x",                                # prefixed key (review)
+            "export MY-APP_API_KEY: abcdef99": "abcdef99",
+            "https://abcdefghij0123456789xyz@github.com/x/y": "abcdefghij0123456789",   # bare token user
         }
         for text, leak in cases.items():
             r = redact(text)
@@ -68,7 +71,8 @@ class TestRedact(unittest.TestCase):
         sha = "5812ec9baf54cc15a868879903b7bb7173b70b3f"
         for keep in ["merged " + sha, "basic settings and authorization rules", "https://github.com/x/y",
                      "電話 090-1234-5678", "2026-12-12 15:21", "secret santa", "パスワードを変更してください",
-                     "mailto:user@example.com"]:
+                     "mailto:user@example.com", "ssh://git@github.com/x/y", "password_hint = 誕生日",
+                     "https://alice@example.com/"]:
             self.assertEqual(redact(keep), keep)
 
 
