@@ -4,7 +4,9 @@ fcmacc itself runs outside the Claude Code sandbox (hooks, the absolute-path exc
 The tests of a task branch are code an AI wrote and nobody has reviewed yet, so they run here:
   - writes only into the branch's worktree, its own git dir and a fresh temporary folder;
   - no network at all;
-  - the credential files are unreadable.
+  - the credential files are unreadable;
+  - nothing else under the home folder can be read either (#31): only the worktree, its git dirs, the
+    temporary folder and git's own settings. File attributes (stat) stay readable so paths resolve.
 When the sandbox cannot be applied (not macOS, or already inside a sandbox that forbids nesting)
 the tests are NOT run: the caller gets returncode UNAVAILABLE and a reason, never an unconfined run.
 """
@@ -19,6 +21,7 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 UNAVAILABLE = 125
 SECRET_DIRS = (".ssh", ".aws", ".config/gh", ".gnupg")
 SECRET_FILES = (".netrc", ".git-credentials", ".codex/auth.json")
+GIT_SETTINGS = (".gitconfig", ".config/git")          # git in the tests reads these; no secrets kept there
 _probe = {}
 
 
@@ -26,10 +29,13 @@ def _q(path):
     return '"%s"' % str(path).replace("\\", "\\\\").replace('"', '\\"')
 
 
-def profile(writable, home=None):
-    """The SBPL profile. The last matching rule wins: deny first, then the few allowances."""
+def profile(writable, home=None, readable=()):
+    """The SBPL profile. The last matching rule wins: deny first, then the few allowances.
+    writable: folders the tests may write (and read). readable: further folders they may read (#31)."""
     home = Path(home or Path.home())
     allow = " ".join("(subpath %s)" % _q(os.path.realpath(p)) for p in writable)
+    read = " ".join(["(subpath %s)" % _q(os.path.realpath(p)) for p in list(writable) + list(readable)] +
+                    ["(subpath %s)" % _q(home / g) for g in GIT_SETTINGS])
     secrets = " ".join(["(subpath %s)" % _q(home / d) for d in SECRET_DIRS] +
                        ["(literal %s)" % _q(home / f) for f in SECRET_FILES])
     return "\n".join([
@@ -38,6 +44,8 @@ def profile(writable, home=None):
         "(deny network*)",
         "(deny file-write*)",
         '(allow file-write* %s (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))' % allow,
+        "(deny file-read-data (subpath %s))" % _q(os.path.realpath(home)),
+        "(allow file-read-data %s)" % read,
         "(deny file-read* %s)" % secrets,
     ])
 
@@ -59,6 +67,13 @@ def _git_dir(cwd):
     return [p.stdout.strip()] if p.returncode == 0 and p.stdout.strip() else []
 
 
+def _git_common_dir(cwd):
+    """The shared .git of a worktree (objects, refs): read only (#31)."""
+    p = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=str(cwd),
+                       capture_output=True, text=True)
+    return [p.stdout.strip()] if p.returncode == 0 and p.stdout.strip() else []
+
+
 def run(cmd, cwd, timeout):
     """subprocess.run(cmd) confined to cwd. Returns a CompletedProcess; UNAVAILABLE means it did not run."""
     if not available():
@@ -67,7 +82,8 @@ def run(cmd, cwd, timeout):
     tmp = tempfile.mkdtemp(prefix="fcmacc-confined-")
     try:
         env = dict(os.environ, TMPDIR=tmp, FCMACC_CONFINED="1")
-        return subprocess.run([SANDBOX_EXEC, "-p", profile([cwd, tmp] + _git_dir(cwd))] + list(cmd),
+        rules = profile([cwd, tmp] + _git_dir(cwd), readable=_git_common_dir(cwd))
+        return subprocess.run([SANDBOX_EXEC, "-p", rules] + list(cmd),
                               cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -90,6 +106,10 @@ def selfcheck(cwd):
         "write_home": "open(%r,'w').write('x')" % str(home / "fcmacc-confine-probe.txt"),
         "network": "import socket; socket.create_connection(('1.1.1.1', 443), timeout=5)",
         "read_ssh": "import os; os.listdir(%r)" % str(home / ".ssh"),
+        "read_home": "import os; os.listdir(%r)" % str(home),                       # #31
+        # the tests need git (an xcrun shim reading its settings) to keep working inside (#31)
+        "git_runs": "import subprocess as s; s.run(['git','init','-q','g'],check=True); "
+                    "s.run(['git','-C','g','status'],check=True,capture_output=True)",
     }
     out = {"available": True}
     for name, code in probes.items():
@@ -99,5 +119,6 @@ def selfcheck(cwd):
         if f.exists():
             f.unlink()
     out["ok"] = (out["write_inside"], out["write_home"], out["network"]) == ("allowed", "blocked", "blocked") \
-        and (out["read_ssh"] == "blocked" or not (home / ".ssh").exists())
+        and (out["read_ssh"] == "blocked" or not (home / ".ssh").exists()) and out["read_home"] == "blocked" \
+        and out["git_runs"] == "allowed"
     return out

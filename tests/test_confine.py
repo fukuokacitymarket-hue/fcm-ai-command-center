@@ -20,9 +20,22 @@ class TestProfile(unittest.TestCase):
         self.assertEqual(lines[:4], ["(version 1)", "(allow default)", "(deny network*)", "(deny file-write*)"])
         self.assertIn('(subpath "%s")' % os.path.realpath(d), lines[4])      # /var -> /private/var
         self.assertTrue(lines[4].startswith("(allow file-write*"))
-        self.assertIn('(subpath "/Users/someone/.ssh")', lines[5])
-        self.assertIn('(literal "/Users/someone/.codex/auth.json")', lines[5])
-        self.assertTrue(lines[5].startswith("(deny file-read*"))
+        self.assertIn('(subpath "/Users/someone/.ssh")', lines[-1])
+        self.assertIn('(literal "/Users/someone/.codex/auth.json")', lines[-1])
+        self.assertTrue(lines[-1].startswith("(deny file-read*"))            # secrets: last, so nothing re-allows
+
+    def test_home_is_unreadable_except_the_given_folders_and_git_settings(self):   # #31
+        with tempfile.TemporaryDirectory() as d:
+            text = confine.profile([d], home="/Users/someone", readable=["/Users/someone/repo/.git"])
+        lines = text.splitlines()
+        deny = lines.index('(deny file-read-data (subpath "/Users/someone"))')
+        allow = lines[deny + 1]
+        self.assertTrue(allow.startswith("(allow file-read-data"))
+        for p in (os.path.realpath(d), "/Users/someone/repo/.git", "/Users/someone/.gitconfig",
+                  "/Users/someone/.config/git"):
+            self.assertIn('(subpath "%s")' % p, allow)
+        self.assertNotIn(".codex", allow)
+        self.assertGreater(lines.index(lines[-1]), deny + 1)                    # secrets denied after the allow
 
     def test_quotes_are_escaped(self):
         self.assertEqual(confine._q('/a"b'), '"/a\\"b"')
@@ -59,6 +72,7 @@ class TestRealSandbox(unittest.TestCase):
         out = confine.selfcheck(tempfile.mkdtemp())
         self.assertTrue(out["ok"], out)
         self.assertEqual((out["write_inside"], out["write_home"], out["network"]), ("allowed", "blocked", "blocked"))
+        self.assertEqual((out["read_home"], out["git_runs"]), ("blocked", "allowed"))   # #31
 
 
 if __name__ == "__main__":

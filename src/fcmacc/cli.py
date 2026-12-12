@@ -386,7 +386,7 @@ def cmd_site(a, conn):
 
 
 def cmd_confine(a, conn):
-    """Probe what the test sandbox stops (writes outside, network, ~/.ssh). Exit 1 unless it holds."""
+    """Probe what the test sandbox stops (writes outside, network, ~/.ssh, the rest of home). Exit 1 unless it holds."""
     import tempfile
     with tempfile.TemporaryDirectory(prefix="fcmacc-confine-check-") as d:
         out = confine.selfcheck(d)
