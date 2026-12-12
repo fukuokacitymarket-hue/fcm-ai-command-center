@@ -260,6 +260,27 @@ def _unmerged():
     return [f for f in _git(["diff", "--name-only", "--diff-filter=U"], paths.ROOT, check=False).splitlines() if f]
 
 
+def _rebase_in_progress():
+    for d in ("rebase-merge", "rebase-apply"):
+        where = _git(["rev-parse", "--git-path", d], paths.ROOT, check=False).strip()
+        if where and (paths.ROOT / where).exists():      # an absolute path replaces ROOT here
+            return True
+    return False
+
+
+def _not_restored(before):
+    """After an aborted rebase: what still differs from the state before it (#28). Empty when all is back."""
+    left = []
+    if _rebase_in_progress():
+        left.append("載せ直しの途中の状態が残っている")
+    if _rev("HEAD") != before:
+        left.append("HEAD が載せ直し前と違う（前 %s）" % before[:10])
+    clash = _unmerged()
+    if clash:
+        left.append("未解決の衝突：" + "、".join(clash))
+    return left
+
+
 def _rebase_records_only(target, dirty):
     """Rebase local records-only commits onto target.
 
@@ -275,10 +296,15 @@ def _rebase_records_only(target, dirty):
     incoming = set(f for f in _git(["diff", "--name-only", "HEAD..." + target], paths.ROOT).splitlines() if f)
     if incoming & set(dirty):
         return False, None                                # the uncommitted edit would clash
+    before = _rev("HEAD")
     try:
         p = _run_rebase(target)
     except subprocess.TimeoutExpired:
         _git(["rebase", "--abort"], paths.ROOT, check=False)
+        left = _not_restored(before)
+        if left:                                          # #28: say so, do not claim it was undone
+            return False, "載せ直しが%d秒で終わらず中止を試みたが、元に戻っていない：%s（要確認）" % (
+                REBASE_TIMEOUT, "、".join(left))
         return False, "載せ直しが%d秒で終わらず、中止して元に戻した" % REBASE_TIMEOUT
     if p.returncode != 0:
         _git(["rebase", "--abort"], paths.ROOT, check=False)

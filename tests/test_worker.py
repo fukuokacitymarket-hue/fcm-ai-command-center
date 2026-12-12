@@ -270,6 +270,32 @@ class TestAutoMerge(Base):
         self.assertIn("中止して元に戻した", self.follow_problems()[-1])
         self.assertIn("手元のmainで要確認", report.daily(self.conn)[0])
 
+    def test_timeout_whose_abort_does_not_restore_says_so(self):                 # #28
+        self.track("records/worklog/day.md", "a\n")
+        self.push_from_elsewhere("records/worklog/day.md", "from elsewhere\n")
+        self.local_records_commit("records/worklog/day.md", "local\n")
+        saved_run, saved_git = worker._run_rebase, worker._git
+
+        def stuck(target):
+            subprocess.run(["git", "rebase", "-q", target], cwd=str(paths.ROOT), capture_output=True)
+            raise subprocess.TimeoutExpired("git rebase", worker.REBASE_TIMEOUT)
+
+        def abort_does_nothing(args, cwd, check=True):      # as if the abort could not undo it
+            if args[:2] == ["rebase", "--abort"]:
+                return ""
+            return saved_git(args, cwd, check=check)
+        worker._run_rebase, worker._git = stuck, abort_does_nothing
+        try:
+            self.assertFalse(worker.follow_main("origin", "main", self.conn))
+        finally:
+            worker._run_rebase, worker._git = saved_run, saved_git
+            git(paths.ROOT, "rebase", "--abort")
+        note = self.follow_problems()[-1]
+        self.assertIn("元に戻っていない", note)
+        self.assertNotIn("中止して元に戻した", note)
+        self.assertIn("途中の状態が残っている", note)
+        self.assertIn("要確認", report.daily(self.conn)[0])
+
     def test_autostash_conflict_is_not_a_success(self):                          # #26 (2)
         self.records_ahead_and_behind()
         saved = worker._unmerged
