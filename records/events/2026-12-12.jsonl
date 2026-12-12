@@ -559,3 +559,7 @@
 {"ts": "2026-12-12T10:11:08+0900", "actor": "claude:session", "kind": "task.claim", "task_id": 24, "summary": "task #24 started in session 99019a87 (task/24)", "detail": {}, "hash": "3671e41fee82a369"}
 {"ts": "2026-12-12T10:12:05+0900", "actor": "claude:opus-5.5", "kind": "task.review_requested", "task_id": 24, "summary": "task #24 -> review by codex", "detail": {}, "hash": "753889c0a0b1f0e3"}
 {"ts": "2026-12-12T10:12:55+0900", "actor": "autopilot:99019a87", "kind": "autopilot.goal_cleared", "task_id": null, "summary": "session 99019a87: goal complete: tasks submitted/done and tests pass", "detail": {}, "hash": "0e2419ee874cb3f3"}
+{"ts": "2026-12-12T12:11:43+0900", "actor": "human:owner", "kind": "autopilot.goal", "task_id": null, "summary": "session 99019a87 goal: サンドボックス対応 #21・#23・#24 と、取り込み後の追随 #20 を仕上げる (tasks [20, 21, 23, 24])", "detail": {}, "hash": "8409f475b52c5056"}
+{"ts": "2026-12-12T12:11:44+0900", "actor": "claude:session", "kind": "task.claim", "task_id": 20, "summary": "task #20 started in session 99019a87 (task/20)", "detail": {}, "hash": "ca3f2906f31ba58e"}
+{"ts": "2026-12-12T12:12:56+0900", "actor": "claude:opus-5.5", "kind": "task.review_requested", "task_id": 20, "summary": "task #20 -> review by codex", "detail": {}, "hash": "367d774460f02fa1"}
+{"ts": "2026-12-12T12:13:05+0900", "actor": "claude:opus-5.5", "kind": "task.add", "task_id": 25, "summary": "task #25 added: fcmacc の利用者向けの出力（結果の一言・拒否の理由・案内）を日本語にする", "detail": {"class": "general", "priority": 50, "risk": "L0"}, "hash": "1726f0074b98eae5"}
