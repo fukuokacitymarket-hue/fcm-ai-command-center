@@ -74,6 +74,20 @@ class TestUnavailable(unittest.TestCase):
         self.assertEqual((res["available"], res["ok"]), (False, False))
         self.assertIn("sandbox-exec", res["reason"])
 
+    def test_suite_timeout_is_reported_as_a_failure(self):                      # #33, runs anywhere
+        import subprocess
+        saved = confine.run
+
+        def too_long(cmd, cwd, timeout):
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        confine.run = too_long
+        try:
+            res = confine.suite("/nowhere", timeout=7)
+        finally:
+            confine.run = saved
+        self.assertEqual((res["available"], res["ok"], res["ran"]), (True, False, 0))
+        self.assertEqual(res["reason"], "テスト一式が7秒で終わらなかった")
+
     def test_confine_off_runs_plainly(self):
         with tempfile.TemporaryDirectory() as d:
             p = confine.run_tests(["touch", "ran"], d, 30, confine=False)
@@ -97,6 +111,16 @@ class TestRealSandbox(unittest.TestCase):
             res = confine.suite(fake_suite(d, ok=False))
         self.assertEqual((res["ok"], res["ran"]), (False, 2))
         self.assertIn("FAILED", res["tail"])
+
+    def test_suite_that_runs_too_long_is_a_failure_not_a_traceback(self):      # #33
+        with tempfile.TemporaryDirectory() as d:
+            fake_suite(d, ok=True)
+            (Path(d) / "tests" / "test_slow.py").write_text(
+                "import time, unittest\nclass S(unittest.TestCase):\n    def test_s(self):\n        time.sleep(30)\n",
+                encoding="utf-8")
+            res = confine.suite(d, timeout=3)
+        self.assertEqual((res["available"], res["ok"]), (True, False))
+        self.assertIn("3秒で終わらなかった", res["reason"])
 
 
 if __name__ == "__main__":

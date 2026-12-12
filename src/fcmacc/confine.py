@@ -104,7 +104,11 @@ def suite(cwd, timeout=1200):
     After a change to profile(), this shows whether the tests still pass under the new rules: the
     submit and merge of that change itself ran under the old ones."""
     import re
-    p = run(SUITE_CMD, cwd, timeout)
+    try:
+        p = run(SUITE_CMD, cwd, timeout)
+    except subprocess.TimeoutExpired:                                  # #33: a result, not a traceback
+        return {"available": True, "ok": False, "ran": 0, "returncode": None, "tail": "",
+                "reason": "テスト一式が%d秒で終わらなかった" % timeout}
     if p.returncode == UNAVAILABLE:
         return {"available": False, "ok": False, "reason": p.stderr}
     out = (p.stdout or "") + (p.stderr or "")

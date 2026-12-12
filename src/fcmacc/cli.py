@@ -399,7 +399,7 @@ def cmd_confine(a, conn):
         else:
             print("テスト一式（%s）：%s、%d件" % (where, "合格" if res["ok"] else "不合格", res["ran"]))
             if not res["ok"]:
-                print(res["tail"])
+                print(res.get("reason") or res["tail"])
         out["ok"] = res["ok"]
     if not out.get("ok"):
         raise SystemExit(1)
