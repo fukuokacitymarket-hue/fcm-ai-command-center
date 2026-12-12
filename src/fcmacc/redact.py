@@ -18,15 +18,36 @@ _PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),                  # AWS access key ID
     re.compile(r"(?i)\b(?:bearer)\s+[A-Za-z0-9._\-]{16,}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=\s]*"),   # #35: a key cut off before its END
 ]
+# #35: credentials inside a URL (https://user:pass@host): the password part
+_URL_AUTH = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://[^/\s:@]+:)([^/\s@]+)(@)")
+# #35: HTTP Basic credentials after an Authorization header
+_BASIC = re.compile(r"(?i)(authorization[\"']?\s*[:=]\s*[\"']?basic\s+)[A-Za-z0-9+/=]{8,}")
+# #35: a 4-4-4 number with separators (the Japanese My Number layout); phone numbers are 2/3-4-4
+_MYNUMBER = re.compile(r"(?<!\d)\d{4}[ -]\d{4}[ -]\d{4}(?!\d)")
+# key = value / key: value / "key": "value" (JSON). #35: quoted keys and values, Japanese keys and colon,
+# more key names. A quoted value is masked whole (it may contain spaces).
 _KV = re.compile(
-    r"(?i)\b(password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|口座番号|暗証番号)"
-    r"(\s*[:=]\s*)([^\s,;\"']+)"
+    r"(?i)(?<![A-Za-z0-9_])([\"']?)"
+    r"(password|passwd|passphrase|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token"
+    r"|client[_-]?secret|private[_-]?key|aws[_-]?secret[_-]?access[_-]?key"
+    r"|パスワード|暗証番号|口座番号|マイナンバー|個人番号)"
+    r"\1(\s*[:=：]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;\"'}]+)"
 )
 # Japanese bank account style numbers / card numbers (13-19 digits, optional separators)
 _CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
 
 MASK = "<REDACTED>"
+
+
+def _mask_value(m):
+    quote, key, sep, value = m.group(1), m.group(2), m.group(3), m.group(4)
+    if value[:1] in "\"'":
+        value = value[0] + MASK + value[0]
+    else:
+        value = MASK
+    return quote + key + quote + sep + value
 
 
 def redact(text):
@@ -36,8 +57,11 @@ def redact(text):
         text = str(text)
     for p in _PATTERNS:
         text = p.sub(MASK, text)
-    text = _KV.sub(lambda m: m.group(1) + m.group(2) + MASK, text)
+    text = _URL_AUTH.sub(lambda m: m.group(1) + MASK + m.group(3), text)
+    text = _BASIC.sub(lambda m: m.group(1) + MASK, text)
+    text = _KV.sub(_mask_value, text)
     text = _CARD.sub(MASK, text)
+    text = _MYNUMBER.sub(MASK, text)
     return text
 
 

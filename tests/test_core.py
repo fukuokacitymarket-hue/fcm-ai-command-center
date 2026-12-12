@@ -44,6 +44,33 @@ class TestRedact(unittest.TestCase):
     def test_plain_text_unchanged(self):
         self.assertEqual(redact("FCMサイトのレビュー"), "FCMサイトのレビュー")
 
+    def test_leaks_found_by_the_audit_are_masked(self):                     # #35 (independent audit)
+        cases = {
+            '{"password": "hunter2 pass"}': "hunter2",                        # quoted key and value with a space
+            "{'api_key': 'abcd1234'}": "abcd1234",
+            "git clone https://alice:s3cr3tpw@github.com/x/y": "s3cr3tpw",
+            "Authorization: Basic dXNlcjpwYXNzd29yZA==": "dXNlcjpwYXNz",
+            "aws_secret_access_key = wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY": "wJalrXUtnFEMI",
+            "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAabc\nMIIEow": "MIIEowIBAAKC",   # cut before END
+            "パスワード：hunter2": "hunter2",
+            "暗証番号: 1234": "1234",
+            "マイナンバー：123412341234": "123412341234",
+            "番号は 1234-5678-9012 です": "1234-5678-9012",
+        }
+        for text, leak in cases.items():
+            r = redact(text)
+            self.assertNotIn(leak, r, text)
+            self.assertIn("<REDACTED>", r, text)
+        self.assertEqual(redact('{"password": "x y"}'), '{"password": "<REDACTED>"}')   # quotes kept
+        self.assertIn("https://alice:<REDACTED>@github.com", redact("https://alice:pw@github.com"))
+
+    def test_ordinary_text_is_kept(self):                                    # #35: no over-masking
+        sha = "5812ec9baf54cc15a868879903b7bb7173b70b3f"
+        for keep in ["merged " + sha, "basic settings and authorization rules", "https://github.com/x/y",
+                     "電話 090-1234-5678", "2026-12-12 15:21", "secret santa", "パスワードを変更してください",
+                     "mailto:user@example.com"]:
+            self.assertEqual(redact(keep), keep)
+
 
 class TestAudit(unittest.TestCase):
     def test_chain_and_append_only(self):
