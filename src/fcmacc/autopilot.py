@@ -394,9 +394,37 @@ def prompt_hook(conn, event, now=None):
     if not get_session(conn, sid):
         return None
     touch(conn, sid, now)
+    st = get_session(conn, sid)["state"]
+    if st.get("same") or st.get("last_msg"):          # the owner spoke: an answer like the last one is not idling
+        st["same"], st["last_msg"] = 0, ""
+        _save_state(conn, sid, st)
     if STOP_PROMPT_RE.match(event.get("prompt") or ""):
         request_stop(conn, sid, actor="human:owner")
     return None
+
+
+def session_end_hook(conn, event):
+    """SessionEnd: give back the claimed tasks this session owns (branch and progress stay)."""
+    if os.environ.get("FCMACC_NO_AUTOPILOT"):
+        return 0
+    sid = event.get("session_id") or ""
+    if not sid or not get_session(conn, sid):
+        return 0
+    conn.execute("BEGIN IMMEDIATE")          # a task taken over meanwhile is not this session's to give back
+    try:
+        ids = [r["id"] for r in conn.execute(
+            "SELECT id FROM tasks WHERE status='claimed' AND owner_session_id=?", (sid,))]
+        conn.execute("UPDATE tasks SET status='queued', claimed_by=NULL, owner_session_id=NULL, lease_until=NULL, "
+                     "attempts=max(attempts-1, 0), updated_at=? WHERE status='claimed' AND owner_session_id=?",
+                     (time.time(), sid))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    for i in ids:
+        audit.log(conn, "autopilot:" + sid[:8], "task.release",
+                  "task #%d released: 会話の終了（作業用ブランチと進み具合は残す）" % i, task_id=i)
+    return len(ids)
 
 
 def heartbeat_hook(conn, event, now=None, min_interval=60):

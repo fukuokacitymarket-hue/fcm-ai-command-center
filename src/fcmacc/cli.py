@@ -125,6 +125,8 @@ def cmd_hook(a, conn):
             autopilot.prompt_hook(conn, event)
         elif a.event == "heartbeat":
             autopilot.heartbeat_hook(conn, event)
+        elif a.event == "session-end":
+            autopilot.session_end_hook(conn, event)
         elif a.event == "session-start":
             ctx = autopilot.session_context(conn, source=event.get("source", ""), session_id=event.get("session_id"))
             if ctx:
@@ -493,7 +495,7 @@ def main(argv=None):
     x.add_argument("role", nargs="?", choices=list(autopilot.ROLES)); x.add_argument("--session")
     x.add_argument("--all", action="store_true", help="with stop: every session that has a goal")
     x = sp.add_parser("hook", help="Claude Code hook entry point (reads the event JSON on stdin)")
-    x.add_argument("event", choices=["stop", "session-start", "pre-compact", "task-completed", "prompt", "heartbeat"])
+    x.add_argument("event", choices=["stop", "session-start", "pre-compact", "task-completed", "prompt", "heartbeat", "session-end"])
 
     x = sp.add_parser("log"); x.add_argument("kind"); x.add_argument("summary"); x.add_argument("--task", type=int)
 
