@@ -59,6 +59,30 @@ class TestHelp(unittest.TestCase):
         self.assertIn("エラー：", err.getvalue())
         self.assertIn("使い方：", err.getvalue())
 
+    def error_of(self, *argv):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            parser().parse_args(list(argv))
+        self.assertEqual(cm.exception.code, 2)
+        return err.getvalue().splitlines()[-1]
+
+    def test_argparse_error_bodies_are_japanese(self):                     # #30
+        self.assertIn("次の引数が必要です：", self.error_of("task", "start"))
+        line = self.error_of("task", "nosuch")
+        self.assertIn("選べない値です：'nosuch'（選べるのは ", line)
+        self.assertIn("引数 操作：", line)                                    # the argument name stays
+        self.assertIn("int として読めない値です：'x'", self.error_of("task", "add", "題", "--priority", "x"))
+        self.assertIn("値が1つ必要です", self.error_of("task", "add", "題", "--priority"))
+        self.assertIn("知らない引数です：--nosuch", self.error_of("task", "list", "--nosuch"))
+        for line in (self.error_of("task", "start"), self.error_of("task", "nosuch")):
+            for english in ("invalid choice", "required", "choose from", "argument "):
+                self.assertNotIn(english, line)
+
+    def test_unknown_error_wording_is_kept(self):                           # #30
+        from fcmacc import cli
+        self.assertEqual(cli._error_ja("something new"), "something new")
+        self.assertEqual(cli._error_ja("argument --x: something new"), "引数 --x：something new")
+
     def test_parsing_is_unchanged(self):
         a = parser().parse_args(["--actor", "human:owner", "task", "add", "題", "--after", "1,2",
                                            "--risk", "L1"])

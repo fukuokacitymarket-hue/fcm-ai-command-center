@@ -520,7 +520,36 @@ class _JaParser(argparse.ArgumentParser):
 
     def error(self, message):
         self.print_usage(sys.stderr)
-        self.exit(2, "%s: エラー：%s\n" % (self.prog, message))
+        self.exit(2, "%s: エラー：%s\n" % (self.prog, _error_ja(message)))
+
+
+# argparse's own error wording (Python 3.9+) in Japanese (#30). Matched whole; anything else is shown as is.
+_ERRORS_JA = (
+    (r"the following arguments are required: (.+)", "次の引数が必要です：{0}"),
+    (r"unrecognized arguments: (.+)", "知らない引数です：{0}"),
+    (r"invalid choice: (.+?) \(choose from (.+)\)", "選べない値です：{0}（選べるのは {1}）"),
+    (r"invalid (\w+) value: (.+)", "{0} として読めない値です：{1}"),
+    (r"expected one argument", "値が1つ必要です"),
+    (r"expected at most one argument", "値は1つまでです"),
+    (r"expected at least one argument", "値が1つ以上必要です"),
+    (r"expected (\d+) arguments?", "値が{0}つ必要です"),
+    (r"not allowed with argument (.+)", "引数 {0} と一緒には使えません"),
+    (r"one of the arguments (.+) is required", "次のどれか1つが必要です：{0}"),
+    (r"ambiguous option: (.+?) could match (.+)", "どれのことか決められないオプションです：{0}（候補 {1}）"),
+)
+
+
+def _error_ja(message):
+    import re
+    prefix = ""
+    m = re.fullmatch(r"argument (.+?): (.+)", message, re.S)
+    if m:
+        prefix, message = "引数 %s：" % m.group(1), m.group(2)
+    for pattern, text in _ERRORS_JA:
+        hit = re.fullmatch(pattern, message, re.S)
+        if hit:
+            return prefix + text.format(*hit.groups())
+    return prefix + message
 
 
 def build_parser():
