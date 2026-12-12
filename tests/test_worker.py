@@ -637,7 +637,8 @@ class TestAutoMerge(Base):
 
     def test_l2_words_in_japanese_and_fewer_false_hits(self):                   # #42
         for text in ["Instagram に投稿する", "有料プランに切り替える", "振込の明細を作る", "ＡＰＩキーを設定ファイルに書く",
-                     "古いログをファイル削除する", "本番環境の設定を変える", "メールを送る機能を動かす"]:
+                     "古いログをファイル削除する", "本番環境の設定を変える", "メールを送る機能を動かす",
+                     "サービスを解約する", "post to Instagram"]:
             self.assertTrue(worker.looks_l2(text), text)
         for text in ["token_count の集計を直す", "POST request のテストを足す", "file permission のチェックを足す",
                      "credit の表示を整える", "テストを足す", "朝の報告の英語を日本語にする", "引数エラーの本文"]:
