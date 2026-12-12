@@ -8,7 +8,7 @@
 | 全プロジェクト | `~/.claude/settings.json` | `permissions.denyInsteadOfPrompting: true`（確認を出さずに拒否する。AskUserQuestion・EnterPlanMode も出なくなる）、拒否ルール（強制push・`rm -rf ~`・`sudo`・秘密情報ファイルの読み取りなど）、全ツール操作を記録するフック（PostToolUse・PostToolUseFailure・Stop。非同期） |
 | 全プロジェクト | `~/.claude/CLAUDE.md` | 止まらずに進める方針と、止めるべきもの |
 | 全プロジェクト | `~/.claude/hooks/audit-log.py` | 操作の記録。`~/.claude/audit/<日付>.jsonl` に、伏せ字つきの要約だけを書く |
-| 本プロジェクト | `.claude/settings.json` | 最小限の許可と拒否ルール（下の「実行許可」）、`defaultMode: acceptEdits`、自動継続のフック（SessionStart・PreCompact・Stop・TaskCompleted・UserPromptSubmit・PostToolUse） |
+| 本プロジェクト | `.claude/settings.json` | 最小限の許可と拒否ルール（下の「実行許可」）、`defaultMode: acceptEdits`、自動継続のフック（SessionStart・PreCompact・Stop・TaskCompleted・UserPromptSubmit・PostToolUse・SessionEnd） |
 | 本プロジェクト | `config/autopilot.json` | 完成条件のテストの実行方法、継続の上限（セッション25回・1日80回）、停滞とみなす回数（2回）、同じ回答の判定、レビュー担当 |
 | 本プロジェクト | `CLAUDE.md`・`AGENTS.md` | 作業規約と、自動継続の使い方 |
 
@@ -86,7 +86,8 @@
 - **SessionStart**：役割と目標があるセッションには、目標・タスクの所有状態・`handoff/CURRENT.md`（2,500字）を渡します。相談扱いのセッションには「自動継続なし」と短い一覧・`CURRENT.md`（1,200字）だけを渡します。
 - **PreCompact**：そのセッションの役割・目標・所有タスクを要約に残すよう指示します。
 - **TaskCompleted**：完成条件のテストを実行します。開発セッションだけが対象で、相談用セッションでは実行しません。
-- **UserPromptSubmit**：心拍と停止要求を受けます。
+- **UserPromptSubmit**：心拍と停止要求を受けます。本人が発言したら、同じ回答の回数と前回の回答を消します（本人への返事が前回と似ていても空回りではないため）。
+- **SessionEnd**（`hook session-end`）：会話が終わったら、その会話が所有するタスクを queued に戻します（作業用ブランチと進み具合は残し、試行回数は数えない）。45分の期限切れを待たずに、夜のワーカーや他のセッションが引き継げます。期限切れのあとに他のセッションが引き継いだタスクは触りません。#18 で追加。フックの登録は、AIが settings.json を編集できないため、オーナーが行った（2026-12-12、ff9647d）。
 - **PostToolUse**（Bash・Edit・Write）：心拍を送ります（1分に1回まで）。未登録のセッションでは何もしません。
 
 ### 機械でできる処理

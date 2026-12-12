@@ -208,6 +208,43 @@ class TestScenarios(AutopilotCase):
         self.assertEqual(autopilot.request_stop(self.conn, everyone=True), 1)
         self.assertIsNone(self.hook(OTHER))
 
+    def test_session_end_releases_owned_tasks(self):
+        a = tasks.add(self.conn, "作業A", "")
+        autopilot.set_goal(self.conn, "A", [a], MAIN)
+        self.start(a)
+        tasks.set_progress(self.conn, a, "途中まで")
+        self.assertEqual(autopilot.session_end_hook(self.conn, {"session_id": OTHER}), 0)
+        self.assertEqual(tasks.get(self.conn, a)["status"], "claimed")
+        self.assertEqual(autopilot.session_end_hook(self.conn, {"session_id": MAIN}), 1)
+        t = tasks.get(self.conn, a)
+        self.assertEqual((t["status"], t["owner_session_id"]), ("queued", None))
+        self.assertTrue(t["progress"])                                   # progress kept
+
+    def test_prompt_resets_same_counter(self):
+        a = tasks.add(self.conn, "作業A", "")
+        autopilot.set_goal(self.conn, "A", [a], MAIN)
+        self.start(a)
+        self.progress(a)
+        same = "#%d の実装を続けます。テストを足して、レビューに出します。" % a
+        self.assertEqual(self.hook(msg=same)["decision"], "block")
+        self.progress(a)
+        autopilot.prompt_hook(self.conn, {"session_id": MAIN, "prompt": "状況は？"})
+        st = autopilot.get_session(self.conn, MAIN)["state"]
+        self.assertEqual((st.get("same"), st.get("last_msg")), (0, ""))
+        self.assertEqual(self.hook(msg=same)["decision"], "block")     # answering the owner the same way is not idling
+        self.progress(a)
+        self.assertIsNone(self.hook(msg=same))                          # but saying it again unprompted is
+
+    def test_session_end_leaves_a_task_taken_over_by_another_session(self):
+        a = tasks.add(self.conn, "作業A", "")
+        autopilot.set_goal(self.conn, "A", [a], MAIN)
+        autopilot.set_goal(self.conn, "A", [a], OTHER)
+        self.start(a, now=time.time() - 3 * 3600)                       # MAIN's lease ran out long ago
+        self.start(a, sid=OTHER)                                         # OTHER took it over
+        self.assertEqual(autopilot.session_end_hook(self.conn, {"session_id": MAIN}), 0)
+        self.assertEqual(tasks.get(self.conn, a)["owner_session_id"], OTHER)
+        self.assertEqual(autopilot.session_end_hook(self.conn, {"session_id": "never-registered"}), 0)
+
     def test_s10_all_tasks_complete(self):
         a = tasks.add(self.conn, "作業A", "")
         b = tasks.add(self.conn, "作業B", "")
@@ -356,6 +393,25 @@ class TestMechanics(AutopilotCase):
             self.assertIn("has no role", out.getvalue())
         finally:
             del os.environ["FCMACC_SESSION_ID"]
+            paths.DB_PATH = saved_db
+
+    def test_cli_start_on_a_task_that_is_not_open_says_why(self):
+        from fcmacc import cli
+        import contextlib
+        import io
+        a = tasks.add(self.conn, "作業A", "")
+        self.conn.execute("UPDATE tasks SET status='blocked_approval' WHERE id=?", (a,))
+        saved_db = paths.DB_PATH
+        paths.DB_PATH = Path(self.db_path)
+        try:
+            for tid, expect in ((a, "approval list"), (9999, "does not exist")):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+                    cli.main(["task", "start", str(tid), "--session", MAIN])
+                self.assertEqual(cm.exception.code, 3)
+                self.assertIn("NOT STARTED", out.getvalue())
+                self.assertIn(expect, out.getvalue())
+        finally:
             paths.DB_PATH = saved_db
 
     def test_ownership_view(self):

@@ -159,6 +159,17 @@
           }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/bin/fcmacc\" hook session-end",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }

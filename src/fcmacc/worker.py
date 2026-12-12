@@ -186,12 +186,28 @@ def merge_one(conn, t, cfg, actor):
     conn.execute("UPDATE tasks SET merged_at=?, merge_note=? WHERE id=?", (time.time(), "merged " + head[:10], t["id"]))
     audit.log(conn, actor, "task.merged", "task #%d merged into %s (%s)" % (t["id"], base, head[:10]), task_id=t["id"])
     _remove_worktree(t["id"])
-    # bring the main checkout along when nobody is editing it (launchd runs the code from there)
-    if _git(["rev-parse", "--abbrev-ref", "HEAD"], paths.ROOT).strip() == base and \
-            not _git(["status", "--porcelain", "--untracked-files=no"], paths.ROOT).strip():
-        _git(["fetch", "-q", remote, base], paths.ROOT, check=False)
-        _git(["merge", "-q", "--ff-only", target], paths.ROOT, check=False)
+    follow_main(remote, base)
     return "merged"
+
+
+def follow_main(remote, base):
+    """Bring the main checkout along (launchd runs the code from there), when nobody is editing it.
+
+    Edits under records/ alone do not count: the audit mirror records/events/*.jsonl changes all the time.
+    `merge --ff-only` itself refuses when an incoming commit touches one of those edited files, so nothing
+    local is overwritten. Any other local edit, another branch checked out, or local commits not on the
+    remote: leave it alone. Returns True when the checkout now matches the remote.
+    """
+    if _git(["rev-parse", "--abbrev-ref", "HEAD"], paths.ROOT).strip() != base:
+        return False
+    dirty = [line[3:].split(" -> ")[-1] for line in _git(["status", "--porcelain", "--untracked-files=no"],
+                                       paths.ROOT).splitlines() if line.strip()]
+    if any(not f.strip('"').startswith("records/") for f in dirty):
+        return False
+    target = "%s/%s" % (remote, base)
+    _git(["fetch", "-q", remote, base], paths.ROOT, check=False)
+    _git(["merge", "-q", "--ff-only", target], paths.ROOT, check=False)
+    return _git(["rev-parse", "HEAD"], paths.ROOT).strip() == _git(["rev-parse", target], paths.ROOT).strip()
 
 
 # ------------------------------------------------------------------ prompts
