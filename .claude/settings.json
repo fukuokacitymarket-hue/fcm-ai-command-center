@@ -9,6 +9,7 @@
       "WebSearch",
       "WebFetch",
       "mcp__fcmacc",
+      "mcp__claude-in-chrome",
       "Bash(bin/fcmacc:*)",
       "Bash(/Users/inoueyu/fcm-ai-command-center/bin/fcmacc:*)",
       "Bash(sh bin/fcmacc:*)",
