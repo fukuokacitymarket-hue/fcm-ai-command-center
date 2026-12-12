@@ -172,7 +172,9 @@ case "runs":
     if inRun { print("run \(start) \(n - 1)") }
 case "pixel":
     let img = loadImage(args[2]); let (p, w, _) = pixels(img)
-    let x = Int(args[3])!, y = Int(args[4])!; let i = (y * w + x) * 4
+    let x = Int(args[3])!, y = Int(args[4])!
+    guard x >= 0, y >= 0, x < w, y < img.height else { fail("範囲外: \(x),\(y)（画像は \(w)x\(img.height)）") }
+    let i = (y * w + x) * 4
     print(String(format: "#%02x%02x%02x", p[i], p[i + 1], p[i + 2]))
 default: fail("unknown command")
 }
