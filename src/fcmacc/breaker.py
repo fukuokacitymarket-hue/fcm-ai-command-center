@@ -47,6 +47,26 @@ def is_open(conn, agent, now=None):
     return bool(st["open"]) and (not st["until"] or st["until"] > now)
 
 
+_REASONS_JA = (
+    (r"Codex weekly usage (\d+)% >= (\d+)% \(paid credits beyond 100%\)",
+     "Codex の週の使用率 {0}%（停止の基準 {1}%。100% を超えると有料クレジットを使うため止める）"),
+    (r"(\w+) failure during task #(\d+)", "タスク #{1} の実行中に失敗（{0}）"),
+    (r"(\w+) failure during review of #(\d+)", "#{1} のレビュー中に失敗（{0}）"),
+    (r"Claude CLI not logged in with a subscription", "Claude の CLI がサブスクリプションでログインしていない"),
+)
+
+
+def reason_ja(reason):
+    """The recorded reason in Japanese, for reports (#29). The record itself stays as written: refresh()
+    recognises the Codex quota trip by its English prefix. Unknown reasons are shown as they are."""
+    import re
+    for pattern, text in _REASONS_JA:
+        m = re.fullmatch(pattern, reason or "")
+        if m:
+            return text.format(*m.groups())
+    return reason or ""
+
+
 def trip(conn, agent, reason, until=None, actor="breaker", now=None):
     now = time.time() if now is None else now
     st = get(conn, agent)

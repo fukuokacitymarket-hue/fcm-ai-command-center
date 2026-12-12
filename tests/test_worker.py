@@ -499,7 +499,9 @@ class TestAutoMerge(Base):
                           "updated_at=? WHERE id=?", (now, d))
         self.conn.execute("UPDATE tasks SET status='queued', merge_note='取り込み後のテストが不合格：E', updated_at=? "
                           "WHERE id=?", (now, e))
-        self.conn.execute("UPDATE tasks SET status='done', updated_at=? WHERE id=?", (now, b))
+        self.conn.execute("UPDATE tasks SET status='done', reviewer='codex', updated_at=? WHERE id=?", (now, b))
+        f = tasks.add(self.conn, "置き換えた作業", "")                  # closed with `task done`, never reviewed
+        self.conn.execute("UPDATE tasks SET status='done', updated_at=? WHERE id=?", (now, f))
         self.conn.execute("UPDATE tasks SET status='queued', merge_note='mainと衝突', updated_at=? WHERE id=?", (now, c))
         text, _ = report.daily(self.conn, now=now)
         self.assertIn("mainへ取り込み済み：\n- #%d 取り込んだ作業（コミット 1a2b3c4d5e）" % a, text)
@@ -507,6 +509,20 @@ class TestAutoMerge(Base):
         self.assertIn("取り込めず作り直し：\n- #%d 衝突した作業 — mainと衝突" % c, text)
         self.assertIn("- #%d テストで戻った作業 — 取り込み後のテストが不合格" % e, text)
         self.assertNotIn("解消して再レビュー中の作業 —", text)          # a resolved conflict is not a redo
+        self.assertNotIn("置き換えた作業", text.split("取り込み待ち")[1].split("##")[0])   # #29: not waiting
+        self.assertIn("完了（done）", text)                                # #29: status words in Japanese
+        self.assertNotRegex(text.split("## 実績")[0], r"(?<![（(])\b(done|queued|review) \d+件")
+
+    def test_report_shows_breaker_reasons_in_japanese(self):            # #29
+        now = time.time()
+        breaker.trip(self.conn, "codex", "Codex weekly usage 100% >= 95% (paid credits beyond 100%)",
+                     until=now + 3600, now=now)
+        text, _ = report.daily(self.conn, now=now)
+        self.assertIn("Codex の週の使用率 100%（停止の基準 95%", text)
+        self.assertNotIn("Codex weekly usage", text)
+        self.assertTrue(breaker.get(self.conn, "codex")["reason"].startswith("Codex weekly"))   # record unchanged
+        self.assertEqual(breaker.reason_ja("quota failure during task #7"), "タスク #7 の実行中に失敗（quota）")
+        self.assertEqual(breaker.reason_ja("something new"), "something new")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ macOS notification.
 import json
 import time
 
-from . import audit, breaker, disk, paths, watch
+from . import audit, breaker, disk, paths, tasks, watch
 
 
 def _count(conn, sql, args=()):
@@ -65,15 +65,17 @@ def daily(conn, now=None, hours=24):
     by_status = dict(conn.execute("SELECT status, count(*) FROM tasks WHERE updated_at >= ? GROUP BY 1", (since,)).fetchall())
     lines += ["## タスク（直近%d時間に動いたもの）" % hours]
     if by_status:
-        lines.append("、".join("%s %d件" % (k, v) for k, v in sorted(by_status.items())))
+        lines.append("、".join("%s %d件" % (tasks.status_ja(k), v) for k, v in sorted(by_status.items())))
     else:
         lines.append("なし")
     merged = conn.execute("SELECT id, title, merge_note FROM tasks WHERE merged_at >= ? ORDER BY id", (since,)).fetchall()
     if merged:
         lines += ["", "mainへ取り込み済み："] + ["- #%d %s（%s）" % (r["id"], r["title"], _commit_of(r["merge_note"]))
                                                 for r in merged]
+    # same condition as the worker's merge step: only reviewed work waits to be merged (#29). A task closed
+    # with `task done` (e.g. replaced by another task) has no reviewer and is never merged.
     done = conn.execute("SELECT id, title, merge_note FROM tasks WHERE status='done' AND merged_at IS NULL "
-                        "AND updated_at >= ? ORDER BY id", (since,)).fetchall()
+                        "AND reviewer IS NOT NULL AND updated_at >= ? ORDER BY id", (since,)).fetchall()
     if done:
         lines += ["", "レビュー合格・取り込み待ち（夜のワーカーがテスト後に取り込む）："]
         lines += ["- #%d %s%s" % (r["id"], r["title"], "（%s）" % r["merge_note"] if r["merge_note"] else "")
@@ -122,7 +124,8 @@ def daily(conn, now=None, hours=24):
     for a in breaker.AGENTS:
         st = breaker.get(conn, a)
         if st["open"] and st["until"] > now:
-            lines.append("- %s：停止中（%s まで）%s" % (a, time.strftime("%m/%d %H:%M", time.localtime(st["until"])), st["reason"]))
+            lines.append("- %s：停止中（%s まで）%s" % (a, time.strftime("%m/%d %H:%M", time.localtime(st["until"])),
+                                                        breaker.reason_ja(st["reason"])))
         else:
             lines.append("- %s：利用可" % a)
     snap = conn.execute("SELECT used_percent, credits_balance FROM usage_snapshots WHERE provider='codex' "
