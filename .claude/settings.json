@@ -10,6 +10,7 @@
       "WebFetch",
       "mcp__fcmacc",
       "Bash(bin/fcmacc:*)",
+      "Bash(/Users/inoueyu/fcm-ai-command-center/bin/fcmacc:*)",
       "Bash(sh bin/fcmacc:*)",
       "Bash(python3 -m unittest:*)",
       "Bash(git status:*)",
@@ -66,6 +67,9 @@
       "Bash(sqlite3:*)",
       "Bash(sudo:*)",
       "Bash(wget:*)",
+      "Edit(./bin/**)",
+      "Edit(./config/**)",
+      "Edit(./src/**)",
       "Edit(./.claude/settings.json)",
       "Edit(./.claude/settings.local.json)",
       "Edit(~/.claude/CLAUDE.md)",
@@ -81,6 +85,9 @@
       "Read(~/.git-credentials)",
       "Read(~/.netrc)",
       "Read(~/.ssh/**)",
+      "Write(./bin/**)",
+      "Write(./config/**)",
+      "Write(./src/**)",
       "Write(./.claude/settings.json)",
       "Write(./.claude/settings.local.json)",
       "Write(~/.claude/CLAUDE.md)",
@@ -98,7 +105,9 @@
     "failIfUnavailable": true,
     "excludedCommands": [
       "git push origin main",
-      "git push -q origin main"
+      "git push -q origin main",
+      "git rebase -q origin/main",
+      "/Users/inoueyu/fcm-ai-command-center/bin/fcmacc *"
     ],
     "filesystem": {
       "allowWrite": [
@@ -106,7 +115,10 @@
       ],
       "denyWrite": [
         "/Users/inoueyu/fcm-ai-command-center/.claude/settings.json",
-        "/Users/inoueyu/fcm-ai-command-center/.claude/settings.local.json"
+        "/Users/inoueyu/fcm-ai-command-center/.claude/settings.local.json",
+        "/Users/inoueyu/fcm-ai-command-center/bin",
+        "/Users/inoueyu/fcm-ai-command-center/config",
+        "/Users/inoueyu/fcm-ai-command-center/src"
       ],
       "denyRead": [
         "~/.codex/auth.json",
