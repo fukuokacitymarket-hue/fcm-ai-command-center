@@ -199,6 +199,49 @@ class TestBreaker(Base):
         self.assertEqual(breaker.classify_failure("Please set an Auth method in your settings.json"), "auth")
         self.assertIsNone(breaker.classify_failure("SyntaxError"))
 
+    def test_classify_reads_the_structured_result_first(self):                # #46
+        c = breaker.classify_result
+        j = lambda d: json.dumps(d)
+        # the agent's own answer talks about quota / 401: not a quota or auth failure
+        self.assertIsNone(c({"stdout": j({"is_error": False, "result": "quota の計算と 401 の扱いを直した"}),
+                             "stderr": ""}))
+        self.assertIsNone(c({"stdout": "\n".join([j({"type": "item.completed", "item": {
+            "type": "agent_message", "text": "rate limit handling and 429 retry added"}}),
+            j({"type": "turn.failed", "error": {"message": "sandbox denied write"}})]), "stderr": ""}))
+        # real failures, from the error fields
+        self.assertEqual(c({"stdout": j({"is_error": True, "result": "Claude AI usage limit reached|1797000000"}),
+                            "stderr": ""}), "quota")
+        self.assertEqual(c({"stdout": j({"is_error": True, "subtype": "error_during_execution",
+                                         "api_error_status": 401, "result": "x"}), "stderr": ""}), "auth")
+        self.assertEqual(c({"stdout": j({"error": {"code": 429, "message": "Resource exhausted"}}),
+                            "stderr": ""}), "quota")                         # gemini
+        self.assertEqual(c({"stdout": j({"type": "error", "message": "You've hit your usage limit"}),
+                            "stderr": ""}), "quota")                         # codex --json event
+        self.assertEqual(c({"stdout": j({"is_error": False, "result": "done"}),
+                            "stderr": "Not logged in · Please run /login"}), "auth")   # stderr still counts
+        # unstructured output: text matching as before (last resort)
+        self.assertEqual(c({"stdout": "Claude usage limit reached", "stderr": ""}), "quota")
+        self.assertIsNone(c({"stdout": "Traceback ... KeyError", "stderr": ""}))
+
+    def test_tasks_waiting_forever_on_prerequisites_are_reported(self):      # #46
+        a = tasks.add(self.conn, "前提A")
+        b = tasks.add(self.conn, "Aを待つ", depends_on=[a])
+        c2 = tasks.add(self.conn, "Bを待つ", depends_on=[b])
+        d = tasks.add(self.conn, "無い番号を待つ", depends_on=[9999])
+        e = tasks.add(self.conn, "普通に待つ", depends_on=[tasks.add(self.conn, "まだ待ち行列")])
+        self.conn.execute("UPDATE tasks SET status='failed' WHERE id=?", (a,))
+        stuck = {s["id"]: why for s, why in tasks.stuck_on_deps(self.conn)}
+        self.assertEqual(set(stuck), {b, c2, d})
+        self.assertIn("失敗", stuck[b][0])
+        self.assertIn("前提待ち", stuck[c2][0])
+        self.assertIn("存在しない", stuck[d][0])
+        self.assertNotIn(e, stuck)
+        text = report.daily(self.conn)[0]
+        self.assertIn("前提が終わらないため待ち続けている", text)
+        self.assertIn("#%d Aを待つ" % b, text)
+        self.conn.execute("UPDATE tasks SET status='cancelled' WHERE id=?", (a,))
+        self.assertIn("取消", dict((s["id"], w) for s, w in tasks.stuck_on_deps(self.conn))[b][0])
+
 
 class TestWorker(Base):
     def test_full_cycle_exec_then_cross_vendor_review(self):

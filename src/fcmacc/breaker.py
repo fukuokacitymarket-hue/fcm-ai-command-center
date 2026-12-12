@@ -89,6 +89,78 @@ def close(conn, agent, actor="breaker", reason="ok"):
             audit.log(conn, actor, "breaker.close", "%s breaker closed (%s)" % (agent, reason))
 
 
+_QUOTA_CODES = {429, 402}
+_AUTH_CODES = {401, 403}
+_ERROR_EVENTS = {"error", "turn.failed", "stream_error", "thread.error"}
+
+
+def _codes_and_messages(obj, codes, msgs):
+    """Collect HTTP-like status codes and message strings from an error object."""
+    if isinstance(obj, dict):
+        for k in ("status", "code", "status_code", "api_error_status", "http_status"):
+            v = obj.get(k)
+            if isinstance(v, int) or (isinstance(v, str) and v.isdigit()):
+                codes.append(int(v))
+        for k in ("message", "type", "subtype", "error", "result", "detail"):
+            v = obj.get(k)
+            if isinstance(v, str):
+                msgs.append(v)
+            elif isinstance(v, dict):
+                _codes_and_messages(v, codes, msgs)
+    elif isinstance(obj, str):
+        msgs.append(obj)
+
+
+def _structured_errors(stdout):
+    """(parsed, codes, messages) from a CLI's JSON output (#46).
+
+    Only the parts that report an error are read: claude/local -p JSON with is_error, gemini's "error"
+    object, codex --json error events. The agent's own answer (a result that is not an error, agent
+    messages) is never matched, so a task whose output mentions "quota" or "401" is not a quota failure."""
+    codes, msgs = [], []
+    stdout = (stdout or "").strip()
+    if not stdout:
+        return False, codes, msgs
+    try:
+        docs = [json.loads(stdout)]
+    except ValueError:
+        docs = []
+        for line in stdout.splitlines():
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    docs.append(json.loads(line))
+                except ValueError:
+                    pass
+    docs = [d for d in docs if isinstance(d, dict)]
+    if not docs:
+        return False, codes, msgs
+    for d in docs:
+        if d.get("is_error"):                                  # claude / local: the result is the error text
+            _codes_and_messages({k: d.get(k) for k in ("result", "subtype", "api_error_status")}, codes, msgs)
+        if d.get("error") is not None:                         # gemini {"error": {...}}, codex turn.failed
+            _codes_and_messages(d["error"] if isinstance(d["error"], dict) else {"message": d["error"]}, codes, msgs)
+        if d.get("type") in _ERROR_EVENTS:                     # codex --json error events
+            _codes_and_messages({k: d.get(k) for k in ("message", "code", "status")}, codes, msgs)
+    return True, codes, msgs
+
+
+def classify_result(res):
+    """'quota', 'auth' or None for a failed run (#46): structured fields first, text matching last.
+
+    When the output parses as the CLI's JSON, only its error fields and stderr are matched; the raw
+    stdout tail is matched only when the output is not structured at all (the old behaviour)."""
+    parsed, codes, msgs = _structured_errors(res.get("stdout"))
+    if any(c in _AUTH_CODES for c in codes):
+        return "auth"
+    if any(c in _QUOTA_CODES for c in codes):
+        return "quota"
+    err = (res.get("stderr") or "")[-4000:]
+    if parsed:
+        return classify_failure("\n".join(msgs)[-4000:] + "\n" + err)
+    return classify_failure((res.get("stdout") or "")[-4000:] + err)
+
+
 def classify_failure(text):
     """'quota', 'auth' or None for a failed CLI run's output."""
     text = text or ""

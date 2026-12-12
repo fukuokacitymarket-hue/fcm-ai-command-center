@@ -92,6 +92,10 @@ def daily(conn, now=None, hours=24):
         lines += ["", "レビュー待ち："] + ["- #%d %s（担当 %s）%s" % (r["id"], r["title"], r["reviewer"],
                                                                  " — " + r["merge_note"][:120] if r["merge_note"] else "")
                                          for r in waiting]
+    stuck = tasks.stuck_on_deps(conn)    # #46: listed every morning until a person requeues or cancels
+    if stuck:
+        lines += ["", "前提が終わらないため待ち続けている（前提をやり直すか、取り消すか、依存を外す）："] + [
+            "- #%d %s — %s" % (s["id"], s["title"], "、".join(why)) for s, why in stuck]
     failed = conn.execute("SELECT id, title FROM tasks WHERE status='failed' AND updated_at >= ? ORDER BY id", (since,)).fetchall()
     if failed:
         lines += ["", "失敗："] + ["- #%d %s" % (r["id"], r["title"]) for r in failed]

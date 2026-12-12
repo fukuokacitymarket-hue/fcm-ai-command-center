@@ -525,8 +525,7 @@ def call_agent(conn, route, prompt, cwd, task_id, cfg, write, actor):
         os.unlink(out_file)
     failure = None
     if res["returncode"] != 0 or not text.strip():
-        failure = breaker.classify_failure((res.get("stdout") or "")[-4000:] + (res.get("stderr") or "")[-4000:]) \
-            or "error"
+        failure = breaker.classify_result(res) or "error"
     return text, failure, res
 
 
