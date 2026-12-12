@@ -21,6 +21,10 @@ def git(cwd, *args):
     subprocess.run(["git"] + list(args), cwd=str(cwd), check=True, capture_output=True)
 
 
+def git_out(cwd, *args):
+    return subprocess.run(["git"] + list(args), cwd=str(cwd), check=True, capture_output=True, text=True).stdout
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="fcmacc-worker-"))
@@ -195,6 +199,44 @@ class TestAutoMerge(Base):
         git(paths.ROOT, "commit", "-q", "-m", "local only")
         self.assertFalse(worker.follow_main("origin", "main"))
         self.assertTrue((paths.ROOT / "mine.txt").exists())
+
+    def local_records_commit(self, name, text):
+        (paths.ROOT / name).parent.mkdir(parents=True, exist_ok=True)
+        (paths.ROOT / name).write_text(text)
+        git(paths.ROOT, "add", name)
+        git(paths.ROOT, "commit", "-q", "-m", "records " + name)
+
+    def test_records_only_local_commits_are_rebased_onto_the_remote(self):         # #20
+        self.track("records/events/day.jsonl", "a\n")
+        self.push_from_elsewhere("new.txt", "x\n")
+        self.local_records_commit("records/worklog/day.md", "log\n")
+        (paths.ROOT / "records/events/day.jsonl").write_text("a\nb\n")        # still being mirrored
+        self.assertTrue(worker.follow_main("origin", "main"))
+        self.assertTrue((paths.ROOT / "new.txt").exists())
+        self.assertEqual((paths.ROOT / "records/worklog/day.md").read_text(), "log\n")   # local commit kept
+        self.assertEqual((paths.ROOT / "records/events/day.jsonl").read_text(), "a\nb\n")  # uncommitted edit kept
+        self.assertEqual(git_out(paths.ROOT, "rev-list", "--count", "origin/main..HEAD").strip(), "1")
+        self.assertNotIn("records/worklog/day.md", git_out(paths.ROOT, "ls-tree", "-r", "--name-only", "origin/main"))
+
+    def test_records_rebase_is_skipped_when_the_incoming_commit_touches_an_edited_record(self):
+        self.track("records/events/day.jsonl", "a\n")
+        self.push_from_elsewhere("records/events/day.jsonl", "a\nfrom elsewhere\n")
+        self.local_records_commit("records/worklog/day.md", "log\n")
+        (paths.ROOT / "records/events/day.jsonl").write_text("a\nlocal\n")
+        head = git_out(paths.ROOT, "rev-parse", "HEAD")
+        self.assertFalse(worker.follow_main("origin", "main"))
+        self.assertEqual(git_out(paths.ROOT, "rev-parse", "HEAD"), head)
+        self.assertEqual((paths.ROOT / "records/events/day.jsonl").read_text(), "a\nlocal\n")
+
+    def test_conflicting_records_rebase_is_aborted(self):
+        self.track("records/worklog/day.md", "a\n")
+        self.push_from_elsewhere("records/worklog/day.md", "from elsewhere\n")
+        self.local_records_commit("records/worklog/day.md", "local\n")
+        head = git_out(paths.ROOT, "rev-parse", "HEAD")
+        self.assertFalse(worker.follow_main("origin", "main"))
+        self.assertEqual(git_out(paths.ROOT, "rev-parse", "HEAD"), head)                 # back where it was
+        self.assertFalse((paths.ROOT / ".git" / "rebase-merge").exists())
+        self.assertEqual(git_out(paths.ROOT, "status", "--porcelain").strip(), "")
 
     def test_failing_tests_after_merge_requeue_on_fresh_main(self):
         tid = tasks.add(self.conn, "作業", "")

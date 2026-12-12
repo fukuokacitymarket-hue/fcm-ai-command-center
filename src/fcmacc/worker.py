@@ -196,18 +196,55 @@ def follow_main(remote, base):
     Edits under records/ alone do not count: the audit mirror records/events/*.jsonl changes all the time.
     `merge --ff-only` itself refuses when an incoming commit touches one of those edited files, so nothing
     local is overwritten. Any other local edit, another branch checked out, or local commits not on the
-    remote: leave it alone. Returns True when the checkout now matches the remote.
+    remote: leave it alone. Returns True when the checkout now matches the remote (or sits on top of it).
+
+    #20: local commits that only touch records/ (the audit mirror, worklogs) are moved on top of the remote
+    with a rebase, provided no locally edited file is also changed by the incoming commits. A failed rebase
+    is aborted. Nothing is pushed: the next records commit goes out with the next human or AI push.
     """
     if _git(["rev-parse", "--abbrev-ref", "HEAD"], paths.ROOT).strip() != base:
         return False
-    dirty = [line[3:].split(" -> ")[-1] for line in _git(["status", "--porcelain", "--untracked-files=no"],
-                                       paths.ROOT).splitlines() if line.strip()]
-    if any(not f.strip('"').startswith("records/") for f in dirty):
+    dirty = [line[3:].split(" -> ")[-1].strip('"') for line in _git(["status", "--porcelain", "--untracked-files=no"],
+                                                   paths.ROOT).splitlines() if line.strip()]
+    if any(not f.startswith("records/") for f in dirty):
         return False
     target = "%s/%s" % (remote, base)
     _git(["fetch", "-q", remote, base], paths.ROOT, check=False)
     _git(["merge", "-q", "--ff-only", target], paths.ROOT, check=False)
-    return _git(["rev-parse", "HEAD"], paths.ROOT).strip() == _git(["rev-parse", target], paths.ROOT).strip()
+    if _rev("HEAD") != _rev(target) and _rev_ok(target):
+        _rebase_records_only(target, dirty)
+    return _is_ancestor(target, "HEAD")
+
+
+def _rev(ref):
+    return _git(["rev-parse", "-q", "--verify", ref], paths.ROOT, check=False).strip()
+
+
+def _rev_ok(ref):
+    return bool(_rev(ref))
+
+
+def _is_ancestor(a, b):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=str(paths.ROOT),
+                          capture_output=True).returncode == 0
+
+
+def _rebase_records_only(target, dirty):
+    """Rebase local records-only commits onto target. Returns True when done, False when left alone."""
+    if _is_ancestor(target, "HEAD"):
+        return True                                       # already on top of the remote
+    local = [f for f in _git(["log", "--format=", "--name-only", target + "..HEAD"], paths.ROOT).splitlines() if f]
+    if not local or any(not f.startswith("records/") for f in local):
+        return False                                      # real local work: a person decides
+    incoming = set(f for f in _git(["diff", "--name-only", "HEAD..." + target], paths.ROOT).splitlines() if f)
+    if incoming & set(dirty):
+        return False                                      # the uncommitted edit would clash
+    p = subprocess.run(["git", "rebase", "-q", "--autostash", target], cwd=str(paths.ROOT),
+                       capture_output=True, text=True, timeout=120)
+    if p.returncode != 0:
+        _git(["rebase", "--abort"], paths.ROOT, check=False)
+        return False
+    return True
 
 
 # ------------------------------------------------------------------ prompts
