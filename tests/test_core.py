@@ -98,6 +98,39 @@ class TestAudit(unittest.TestCase):
         ok, msg = audit.verify(c)
         self.assertFalse(ok)
 
+    def test_rebuilt_chain_is_caught_by_the_git_mirror(self):                   # #40
+        import subprocess
+        repo = Path(tempfile.mkdtemp(prefix="fcmacc-mirror-"))
+        run = lambda *a: subprocess.run(["git"] + list(a), cwd=str(repo), check=True, capture_output=True)  # noqa
+        run("init", "-q", "-b", "main")
+        run("config", "user.email", "t@example.invalid")
+        run("config", "user.name", "test")
+        saved = paths.ROOT, paths.RECORDS_DIR
+        paths.ROOT, paths.RECORDS_DIR = repo, repo / "records"
+        try:
+            self.assertIsNone(audit.verify_mirror(fresh())[0])               # nothing committed yet
+            c = fresh()
+            audit.log(c, "a", "k", "one")
+            audit.log(c, "a", "task.reviewed", "two")
+            run("add", "-A")
+            run("commit", "-q", "-m", "mirror")
+            self.assertTrue(audit.mirror_applies())
+            self.assertEqual(audit.verify_mirror(c), (True, "git の写し（HEAD）の 2 件がすべて DB にある"))
+            # someone rebuilds the whole DB with a consistent chain that leaves out the review
+            forged = fresh()
+            audit.log(forged, "a", "k", "one", mirror=False)
+            self.assertTrue(audit.verify(forged)[0])                          # the chain alone looks fine
+            ok, msg = audit.verify_mirror(forged)
+            self.assertFalse(ok)
+            self.assertIn("2 件中 2 件が DB に無い", msg)
+            # editing the local mirror file does not help: the committed copy is read
+            for f in (repo / "records" / "events").iterdir():
+                f.write_text("")
+            self.assertFalse(audit.verify_mirror(forged)[0])
+        finally:
+            paths.ROOT, paths.RECORDS_DIR = saved
+        self.assertFalse(audit.mirror_applies())                              # tests write elsewhere
+
 
 class TestTasks(unittest.TestCase):
     def test_lifecycle_with_independent_review(self):

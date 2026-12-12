@@ -74,5 +74,60 @@ def verify(conn):
     return True, "%d 件を検証しました" % n
 
 
+def _git_out(args, root):
+    import subprocess
+    p = subprocess.run(["git"] + args, cwd=str(root), capture_output=True, text=True, timeout=60)
+    return p.stdout if p.returncode == 0 else None
+
+
+def verify_mirror(conn, ref=None, root=None):
+    """#40: compare the DB with the mirror as committed to git (pushed to GitHub: outside this Mac's DB).
+
+    verify() only shows that the chain is consistent; someone who can write the DB can rebuild a whole
+    consistent chain. The mirror lines committed earlier carry each event's hash prefix, so every one of them
+    must still be in the DB. Only that direction is checked: events not committed yet, or logged without a
+    mirror, are not in git. The committed version is read (`git show`), not the working copy, so editing the
+    local mirror file does not hide anything. Returns (ok, message); ok is None when there is nothing to
+    compare (not a git checkout, or no mirror committed).
+    """
+    root = root or paths.ROOT
+    refs = [ref] if ref else ["origin/main", "HEAD"]
+    ref = next((r for r in refs if _git_out(["rev-parse", "--verify", "-q", r + "^{commit}"], root)), None)
+    if not ref:
+        return None, "git の記録が見つからない"
+    files = [f for f in (_git_out(["ls-tree", "--name-only", ref, "records/events/"], root) or "").split()
+             if f.endswith(".jsonl")]
+    if not files:
+        return None, "git に写しが無い（%s）" % ref
+    have = {h[:16] for (h,) in conn.execute("SELECT hash FROM events")}
+    n, missing = 0, []
+    for f in sorted(files):
+        for line in (_git_out(["show", "%s:%s" % (ref, f)], root) or "").splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            h = rec.get("hash") if isinstance(rec, dict) else None
+            if not h:
+                continue
+            n += 1
+            if h not in have:
+                missing.append(rec)
+    if missing:
+        first = missing[0]
+        return False, "git の写し（%s）の %d 件中 %d 件が DB に無い（最初：%s %s %s）。DB の書き換え・削除・古い控えからの復元の疑い" % (
+            ref, n, len(missing), first.get("ts"), first.get("kind"), str(first.get("summary"))[:80])
+    return True, "git の写し（%s）の %d 件がすべて DB にある" % (ref, n)
+
+
+def mirror_applies():
+    """The mirror is written into this checkout (not a test's temporary folder)."""
+    try:
+        paths.RECORDS_DIR.resolve().relative_to(paths.ROOT.resolve())
+        return True
+    except ValueError:
+        return False
+
+
 def tail(conn, n=20):
     return list(conn.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (n,)))[::-1]

@@ -190,7 +190,11 @@ def cmd_audit(a, conn):
     if a.sub == "verify":
         ok, msg = audit.verify(conn)
         print(("正常：" if ok else "改ざんか破損の疑い：") + msg)
-        sys.exit(0 if ok else 1)
+        mok = None
+        if audit.mirror_applies():                              # #40
+            mok, mmsg = audit.verify_mirror(conn)
+            print({True: "git の写しと一致：", False: "git の写しと不一致：", None: "git の写しとの照合なし："}[mok] + mmsg)
+        sys.exit(0 if ok and mok is not False else 1)
     for e in audit.tail(conn, a.n):
         print(time.strftime("%m-%d %H:%M:%S", time.localtime(e["ts"])), e["actor"], e["kind"], e["summary"])
 

@@ -177,7 +177,12 @@ def daily(conn, now=None, hours=24):
                                            m["sender"], m["subject"], m["summary"]) for m in mails] or ["なし"]
 
     ok, msg = audit.verify(conn)
-    lines += ["", "## 監査ログ", ("正常" if ok else "**異常**") + "（%s）" % msg, ""]
+    lines += ["", "## 監査ログ", ("正常" if ok else "**異常**") + "（%s）" % msg]
+    if audit.mirror_applies():                                  # #40: against the copy committed to git
+        mok, mmsg = audit.verify_mirror(conn)
+        lines.append({True: "git の写しと一致", False: "**git の写しと不一致**", None: "git の写しとの照合なし"}[mok]
+                     + "（%s）" % mmsg)
+    lines.append("")
     text = "\n".join(lines)
     short = "完了%d・レビュー待ち%d・失敗%d・承認待ち%d・レシート確認待ち%d" % (len(done), len(waiting), len(failed), len(appr), pend)
     return text, short
