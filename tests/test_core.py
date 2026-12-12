@@ -192,6 +192,21 @@ class TestAgents(unittest.TestCase):
         finally:
             adapters.paths.GEMINI_CLI, adapters.agent_config = old, old_cfg
 
+    def test_timeout_is_a_failed_run_not_a_crash(self):                        # #36
+        import subprocess as sp
+        saved = adapters.subprocess.run
+
+        def slow(argv, **kw):
+            raise sp.TimeoutExpired(argv, kw.get("timeout"), output=b"partial", stderr=None)
+        adapters.subprocess.run = slow
+        try:
+            res = adapters.run(fresh(), "claude", "x", live=True, timeout=5)
+        finally:
+            adapters.subprocess.run = saved
+        self.assertEqual(res["returncode"], 124)
+        self.assertIn("timed out after 5s", res["stderr"])
+        self.assertIn("partial", res["stdout"])
+
     def test_local_adapter_is_loopback_only(self):
         with self.assertRaises(adapters.PolicyError):
             adapters.call_local("x", "m", "http://example.com/v1", 5)

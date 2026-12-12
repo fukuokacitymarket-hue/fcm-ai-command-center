@@ -229,6 +229,11 @@ def run(conn, agent, prompt, model=None, effort=None, cwd=None, task_id=None, li
                            env=child_env())
     except OSError as e:  # CLI not installed / not executable
         p = subprocess.CompletedProcess(argv, 127, "", "cannot start %s: %s" % (agent, e))
+    except subprocess.TimeoutExpired as e:  # #36: a failed run, not an exception that stops the worker
+        def _s(x):
+            return x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "")
+        p = subprocess.CompletedProcess(argv, 124, _s(e.stdout),
+                                        _s(e.stderr) + "\n%s timed out after %ss" % (agent, timeout))
     out = redact_output(p.stdout)
     res = {"returncode": p.returncode, "seconds": round(time.time() - t0, 1), "stderr": redact(p.stderr),
            "stdout": out, "stdout_tail": out[-4000:], "stderr_tail": redact(p.stderr[-2000:])}

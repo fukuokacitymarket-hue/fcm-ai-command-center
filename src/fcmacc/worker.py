@@ -536,10 +536,12 @@ def review_one(conn, t, cfg, quota, actor):
     reviewer = t["reviewer"]
     if quota.get(reviewer, 0) >= 100:
         return "waiting"
+    routes = router.load_routes()
+    step = next((s for s in routes["classes"]["review"]["ladder"] if s["agent"] == reviewer), None)
+    if step is None:    # #36: a reviewer without a CLI (muse: answers come in with `review import`)
+        return "external"
     path, _branch = ensure_worktree(t["id"], cfg)
     stat, diff = branch_diff(path, cfg)
-    routes = router.load_routes()
-    step = next(s for s in routes["classes"]["review"]["ladder"] if s["agent"] == reviewer)
     text, failure, _res = call_agent(conn, dict(step), review_prompt(t, stat, diff), path, t["id"], cfg, False, actor)
     if failure:
         if failure in ("quota", "auth"):
@@ -587,7 +589,13 @@ def run(conn, live=None, max_tasks=None, actor="worker", now=None):
             return out
         for t in conn.execute("SELECT * FROM tasks WHERE status='review' ORDER BY priority DESC, id").fetchall():
             _states, quota = fresh_quota()
-            out["steps"].append({"task": t["id"], "review": review_one(conn, t, cfg, quota, actor)})
+            try:
+                res = review_one(conn, t, cfg, quota, actor)
+            except Exception as e:  # noqa: BLE001 - #36: one review must not stop the others; next run retries
+                audit.log(conn, actor, "worker.review_error", "review of #%d: %s" % (t["id"], str(e)[:300]),
+                          task_id=t["id"])
+                res = "error: %s" % str(e)[:200]
+            out["steps"].append({"task": t["id"], "review": res})
         if cfg.get("auto_merge"):
             for t in conn.execute("SELECT * FROM tasks WHERE status='done' AND merged_at IS NULL "
                                   "AND reviewer IS NOT NULL ORDER BY id").fetchall():

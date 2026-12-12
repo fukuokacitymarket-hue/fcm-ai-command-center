@@ -119,6 +119,29 @@ class TestBreaker(Base):
         self.assertEqual(reviews[1], "waiting")
         self.assertEqual(sum(1 for c in self.calls if c[1] == "review"), 1)
 
+    def test_one_review_does_not_stop_the_others(self):                       # #36
+        a = tasks.add(self.conn, "一つ目", "")
+        b = tasks.add(self.conn, "二つ目", "")
+        m = tasks.add(self.conn, "Muse 担当", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=2)                       # a, b -> review by codex
+        self.conn.execute("UPDATE tasks SET status='review', reviewer='muse' WHERE id=?", (m,))
+        inner, seen = adapters.run, []
+
+        def run(*args, **kw):
+            seen.append(kw.get("task_id"))
+            if len(seen) == 1:
+                raise RuntimeError("boom")                                  # the first review crashes
+            return inner(*args, **kw)
+        adapters.run = run
+        out = worker.run(self.conn, live=True, max_tasks=1)
+        reviews = {s["task"]: s["review"] for s in out["steps"] if "review" in s}
+        self.assertTrue(reviews[a].startswith("error: boom"))
+        self.assertEqual(reviews[b], "accepted")
+        self.assertEqual(reviews[m], "external")                            # no CLI: left for `review import`
+        self.assertEqual(tasks.get(self.conn, a)["status"], "review")       # retried next run
+        self.assertEqual(tasks.get(self.conn, m)["status"], "review")
+
     def test_no_codex_record_means_no_work_for_codex(self):                   # #37
         self.rl = None
         tasks.add(self.conn, "作業", "")
