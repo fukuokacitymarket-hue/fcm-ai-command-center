@@ -141,9 +141,13 @@ def _try_resolve(conn, t, cfg, path, actor):
         return "衝突が残った"
     _git(["commit", "-q", "--no-edit"], path)
     test = run_branch_tests(cfg, path)
-    if test.returncode != 0:
+    # as in merge_one: a missing sandbox is not the branch's fault, so no redo. The resolved code goes to
+    # re-review as usual; merge_one runs the tests again before anything is pushed.
+    untested = test.returncode == confine.UNAVAILABLE
+    if test.returncode != 0 and not untested:
         return "衝突解消後のテストが不合格：" + (test.stderr or test.stdout)[-300:]
-    note = "%s（%s）：%s。再レビュー待ち" % (RESOLVED_MARK, resolver, "、".join(files))
+    note = "%s（%s）：%s。再レビュー待ち%s" % (RESOLVED_MARK, resolver, "、".join(files),
+                                        "（サンドボックスが使えずテスト未実行。取り込み時に実行）" if untested else "")
     conn.execute("UPDATE tasks SET status='review', merge_note=?, updated_at=? WHERE id=?",
                  (note[:500], time.time(), t["id"]))
     audit.log(conn, actor, "task.conflict_resolved", "task #%d: merge conflict resolved by %s (%s), back to review"

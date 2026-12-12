@@ -303,6 +303,27 @@ class TestAutoMerge(Base):
         self.assertIn({"task": tid, "merge": "merged"}, out["steps"])
         self.assertIn("task #%d" % tid, self.origin_log())
 
+    def test_resolved_conflict_without_sandbox_goes_to_review_not_redo(self):
+        from fcmacc import confine
+        tid = tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)
+        self.conflicting_main()
+        saved = dict(confine._probe)
+        confine._probe["ok"] = False
+        self.cfg["confine_tests"] = True
+        try:
+            out = worker.run(self.conn, live=True, max_tasks=1)
+        finally:
+            confine._probe.clear()
+            confine._probe.update(saved)
+        self.assertIn({"task": tid, "merge": "resolved"}, out["steps"])
+        t = tasks.get(self.conn, tid)
+        self.assertEqual((t["status"], t["attempts"]), ("review", 1))      # same as merge_one: no redo
+        self.assertIn("テスト未実行", t["merge_note"])
+        self.assertIsNone(t["merged_at"])
+        self.assertNotIn("task", self.origin_log())                        # nothing untested is pushed
+
     def test_unresolved_conflict_falls_back_to_redo(self):
         tid = tasks.add(self.conn, "作業", "")
         self.fake()

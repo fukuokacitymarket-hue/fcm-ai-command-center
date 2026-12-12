@@ -86,9 +86,10 @@ class TestReceipts(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT account FROM receipts").fetchone()[0], "研修費")
 
     @unittest.skipUnless(shutil.which("swiftc"), "needs swiftc (macOS)")
-    @unittest.skipIf(os.environ.get("SANDBOX_RUNTIME"),
-                     "Vision cannot reach its system service inside the Claude Code sandbox (#21); "
-                     "launchd runs the real OCR outside it")
+    @unittest.skipIf(os.environ.get("SANDBOX_RUNTIME") or os.environ.get("FCMACC_CONFINED"),
+                     "Vision cannot reach its system service inside the Claude Code sandbox (#21), and the "
+                     "test sandbox of task branches (confine.py, #23) forbids swiftc's cache writes; "
+                     "launchd runs the real OCR outside both")
     def test_real_ocr_on_fixture(self):
         paths.ROOT = Path(__file__).resolve().parents[1]  # tools/ocr.swift
         receipts.OCR_SRC = paths.ROOT / "tools" / "ocr.swift"
