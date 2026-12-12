@@ -135,6 +135,28 @@ class TestBreaker(Base):
         self.assertEqual([s["result"] for s in out["steps"] if "result" in s], ["failed"])
         self.assertEqual(tasks.get(self.conn, tid)["status"], "blocked_approval")
 
+    def test_a_diff_cut_for_the_reviewer_is_not_passed_automatically(self):   # #43
+        tid = tasks.add(self.conn, "大きな変更", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)                       # exec -> review
+        saved = worker.DIFF_CHARS
+        worker.DIFF_CHARS = 5
+        try:
+            out = worker.run(self.conn, live=True, max_tasks=1)
+            out2 = worker.run(self.conn, live=True, max_tasks=1)
+        finally:
+            worker.DIFF_CHARS = saved
+        self.assertEqual([s["review"] for s in out["steps"] + out2["steps"] if "review" in s], ["too-large"] * 2)
+        self.assertNotIn("review", [c[1] for c in self.calls])              # no AI saw a partial diff
+        t = tasks.get(self.conn, tid)
+        self.assertEqual(t["status"], "review")
+        self.assertIn(worker.TOO_LARGE_MARK, t["merge_note"])
+        self.assertEqual(len([e for e in self.conn.execute(
+            "SELECT id FROM events WHERE kind='task.review_too_large'")]), 1)   # logged once, not every night
+        self.assertIn(worker.TOO_LARGE_MARK, report.daily(self.conn)[0])
+        self.assertEqual([s["review"] for s in worker.run(self.conn, live=True, max_tasks=1)["steps"]
+                          if "review" in s], ["accepted"])                  # small enough again: reviewed as usual
+
     def test_one_review_does_not_stop_the_others(self):                       # #36
         a = tasks.add(self.conn, "一つ目", "")
         b = tasks.add(self.conn, "二つ目", "")

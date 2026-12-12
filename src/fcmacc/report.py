@@ -87,9 +87,11 @@ def daily(conn, now=None, hours=24):
     if redo:
         lines += ["", "取り込めず作り直し："] + ["- #%d %s — %s" % (r["id"], r["title"], r["merge_note"][:120])
                                                 for r in redo]
-    waiting = conn.execute("SELECT id, title, reviewer FROM tasks WHERE status='review' ORDER BY id").fetchall()
-    if waiting:
-        lines += ["", "レビュー待ち："] + ["- #%d %s（担当 %s）" % (r["id"], r["title"], r["reviewer"]) for r in waiting]
+    waiting = conn.execute("SELECT id, title, reviewer, merge_note FROM tasks WHERE status='review' ORDER BY id").fetchall()
+    if waiting:                         # the note says why a review waits (#34 sent back, #43 too large)
+        lines += ["", "レビュー待ち："] + ["- #%d %s（担当 %s）%s" % (r["id"], r["title"], r["reviewer"],
+                                                                 " — " + r["merge_note"][:120] if r["merge_note"] else "")
+                                         for r in waiting]
     failed = conn.execute("SELECT id, title FROM tasks WHERE status='failed' AND updated_at >= ? ORDER BY id", (since,)).fetchall()
     if failed:
         lines += ["", "失敗："] + ["- #%d %s" % (r["id"], r["title"]) for r in failed]
