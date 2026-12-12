@@ -149,6 +149,53 @@ class TestAutoMerge(Base):
         self.assertFalse((worker.worktree_root() / ("task-%d" % tid)).exists())
         self.assertNotIn("merge", json.dumps(worker.run(self.conn, live=True, max_tasks=1)["steps"]))  # once
 
+    def push_from_elsewhere(self, name, text):
+        """Someone else's commit lands on origin/main."""
+        other = self.tmp / ("other-%s" % name.replace("/", "-"))
+        git(self.tmp, "clone", "-q", str(self.origin), str(other))
+        (other / name).parent.mkdir(parents=True, exist_ok=True)
+        (other / name).write_text(text)
+        git(other, "add", "-A")
+        git(other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "elsewhere " + name)
+        git(other, "push", "-q", "origin", "main")
+
+    def track(self, name, text):
+        (paths.ROOT / name).parent.mkdir(parents=True, exist_ok=True)
+        (paths.ROOT / name).write_text(text)
+        git(paths.ROOT, "add", "-A")
+        git(paths.ROOT, "commit", "-q", "-m", "track " + name)
+        git(paths.ROOT, "push", "-q", "origin", "main")
+
+    def test_checkout_follows_when_only_records_are_edited(self):
+        self.track("records/events/day.jsonl", "a\n")
+        self.push_from_elsewhere("new.txt", "x\n")
+        (paths.ROOT / "records/events/day.jsonl").write_text("a\nb\n")        # the audit mirror moved on
+        self.assertTrue(worker.follow_main("origin", "main"))
+        self.assertTrue((paths.ROOT / "new.txt").exists())
+        self.assertEqual((paths.ROOT / "records/events/day.jsonl").read_text(), "a\nb\n")   # local edit kept
+
+    def test_checkout_stays_when_other_files_are_edited(self):
+        self.track("src.txt", "a\n")
+        self.push_from_elsewhere("new.txt", "x\n")
+        (paths.ROOT / "src.txt").write_text("someone is editing\n")
+        self.assertFalse(worker.follow_main("origin", "main"))
+        self.assertFalse((paths.ROOT / "new.txt").exists())
+
+    def test_checkout_stays_when_the_incoming_commit_touches_an_edited_record(self):
+        self.track("records/events/day.jsonl", "a\n")
+        self.push_from_elsewhere("records/events/day.jsonl", "a\nfrom elsewhere\n")
+        (paths.ROOT / "records/events/day.jsonl").write_text("a\nlocal\n")
+        self.assertFalse(worker.follow_main("origin", "main"))                 # git refuses; nothing overwritten
+        self.assertEqual((paths.ROOT / "records/events/day.jsonl").read_text(), "a\nlocal\n")
+
+    def test_checkout_stays_with_local_commits_not_on_the_remote(self):
+        self.push_from_elsewhere("new.txt", "x\n")
+        (paths.ROOT / "mine.txt").write_text("m\n")
+        git(paths.ROOT, "add", "-A")
+        git(paths.ROOT, "commit", "-q", "-m", "local only")
+        self.assertFalse(worker.follow_main("origin", "main"))
+        self.assertTrue((paths.ROOT / "mine.txt").exists())
+
     def test_failing_tests_after_merge_requeue_on_fresh_main(self):
         tid = tasks.add(self.conn, "作業", "")
         self.fake()
