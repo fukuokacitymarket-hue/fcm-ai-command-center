@@ -5,6 +5,7 @@
   - 現況の再確認と仕上げ：Claude Opus。
 - リスク：L0。設定の変更・外部への送信はしていない。
 - 対象：`records/open-issues.md` の #2・#3。
+- 置き場所：タスクの定義では `data/reports/high-risk-2-3.md` だった。`data/` は git の追跡外で記録として残らないため、`docs/16` に置いた。
 
 ## 調べ方
 - `~/.codex/config.toml` は、承認とサンドボックスに関係するキーだけを `grep` で読んだ。
@@ -35,14 +36,16 @@
 - 本プロジェクトの方針（外部への送信は L2＝人の承認が必要）に反する。
 
 **オーナーの操作（2手）**
-1. `~/.codex/config.toml` の該当する3か所で、`"approve"` を `"prompt"` に書き換える。
-   - 元のファイルは、先にコピーして残しておく。
-   - 置換コマンドの例：
+1. Codex アプリを終了してから、`~/.codex/config.toml` の該当する3か所で、`"approve"` を `"prompt"` に書き換える。
+   - アプリを起動したまま書き換えると、終了するときにアプリが設定を書き戻すおそれがある。
+   - 次の1行で、時刻つきのバックアップを取ってから置き換え、結果を表示する。
      ```bash
-     cp ~/.codex/config.toml ~/.codex/config.toml.bak-$(date +%Y%m%d) && sed -i '' 's/^approval_mode = "approve"$/approval_mode = "prompt"/' ~/.codex/config.toml
+     cp ~/.codex/config.toml ~/.codex/config.toml.bak-$(date +%Y%m%d-%H%M%S) && sed -i '' -E 's/^approval_mode = "approve"[[:space:]]*$/approval_mode = "prompt"/' ~/.codex/config.toml && grep -n 'approval_mode' ~/.codex/config.toml
      ```
-     - この行は、`approval_mode = "approve"` だけの行をすべて置き換える。実測では、その3行だけだった。
+   - 置き換えるのは `"approve"` の行だけ。行末に空白があっても対象になる。実測では、その3行だけだった。
+   - 表示された3行がすべて `"prompt"` になっていれば済み。
 2. Codex アプリを再起動する。メールの送信を頼み、送る前に確認が出ることを確かめる。確認が出たら「キャンセル」で止め、実際には送らない。
+   - GitHub の2つのツールは、手順1で表示した結果で確かめる。
 
 Claude が代わりに行う場合も、`~/.codex` の変更なので L2 で、オーナーの承認が必要。
 
