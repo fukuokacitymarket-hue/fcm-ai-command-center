@@ -91,6 +91,10 @@ def daily(conn, now=None, hours=24):
     failed = conn.execute("SELECT id, title FROM tasks WHERE status='failed' AND updated_at >= ? ORDER BY id", (since,)).fetchall()
     if failed:
         lines += ["", "失敗："] + ["- #%d %s" % (r["id"], r["title"]) for r in failed]
+    follow = conn.execute("SELECT summary FROM events WHERE kind='worker.follow_problem' AND ts >= ? ORDER BY id",
+                          (since,)).fetchall()
+    if follow:                                          # #26: the main checkout needs a person
+        lines += ["", "手元のmainで要確認："] + ["- " + r["summary"][:200] for r in follow]
     appr = conn.execute("SELECT id, task_id, action, reason FROM approvals WHERE status='pending' ORDER BY id").fetchall()
     lines += ["", "## 実績（直近7日、実装担当ごと）"]
     rec = track_record(conn, now)

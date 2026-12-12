@@ -238,6 +238,63 @@ class TestAutoMerge(Base):
         self.assertFalse((paths.ROOT / ".git" / "rebase-merge").exists())
         self.assertEqual(git_out(paths.ROOT, "status", "--porcelain").strip(), "")
 
+    def records_ahead_and_behind(self):
+        self.track("records/events/day.jsonl", "a\n")
+        self.push_from_elsewhere("new.txt", "x\n")
+        self.local_records_commit("records/worklog/day.md", "log\n")
+        return git_out(paths.ROOT, "rev-parse", "HEAD")
+
+    def follow_problems(self):
+        return [r["summary"] for r in self.conn.execute(
+            "SELECT summary FROM events WHERE kind='worker.follow_problem' ORDER BY id")]
+
+    def test_records_rebase_that_times_out_is_aborted_and_reported(self):        # #26 (1)
+        self.track("records/worklog/day.md", "a\n")
+        self.push_from_elsewhere("records/worklog/day.md", "from elsewhere\n")
+        self.local_records_commit("records/worklog/day.md", "local\n")
+        head = git_out(paths.ROOT, "rev-parse", "HEAD")
+        saved = worker._run_rebase
+
+        def stuck(target):                     # the rebase stops half way, then the time limit hits
+            subprocess.run(["git", "rebase", "-q", target], cwd=str(paths.ROOT), capture_output=True)
+            self.assertTrue((paths.ROOT / ".git" / "rebase-merge").exists())
+            raise subprocess.TimeoutExpired("git rebase", worker.REBASE_TIMEOUT)
+        worker._run_rebase = stuck
+        try:
+            self.assertFalse(worker.follow_main("origin", "main", self.conn))
+        finally:
+            worker._run_rebase = saved
+        self.assertFalse((paths.ROOT / ".git" / "rebase-merge").exists())          # no half-done rebase left
+        self.assertEqual(git_out(paths.ROOT, "rev-parse", "HEAD"), head)            # back where it was
+        self.assertEqual((paths.ROOT / "records/worklog/day.md").read_text(), "local\n")
+        self.assertIn("中止して元に戻した", self.follow_problems()[-1])
+        self.assertIn("手元のmainで要確認", report.daily(self.conn)[0])
+
+    def test_autostash_conflict_is_not_a_success(self):                          # #26 (2)
+        self.records_ahead_and_behind()
+        saved = worker._unmerged
+        worker._unmerged = lambda: ["records/events/day.jsonl"]   # as if the stash came back with conflicts
+        try:
+            self.assertFalse(worker.follow_main("origin", "main", self.conn))
+        finally:
+            worker._unmerged = saved
+        self.assertIn("autostash", self.follow_problems()[-1])
+        self.assertIn("records/events/day.jsonl", self.follow_problems()[-1])
+        self.assertIn("stash に残っている", report.daily(self.conn)[0])
+
+    def test_local_merge_commit_is_not_rebased(self):                            # #26 (3)
+        self.track("records/events/day.jsonl", "a\n")
+        self.push_from_elsewhere("new.txt", "x\n")
+        git(paths.ROOT, "checkout", "-q", "-b", "side")
+        self.local_records_commit("records/worklog/side.md", "side\n")
+        git(paths.ROOT, "checkout", "-q", "main")
+        self.local_records_commit("records/worklog/day.md", "log\n")
+        git(paths.ROOT, "merge", "-q", "--no-ff", "--no-edit", "side")
+        head = git_out(paths.ROOT, "rev-parse", "HEAD")
+        self.assertFalse(worker.follow_main("origin", "main", self.conn))
+        self.assertEqual(git_out(paths.ROOT, "rev-parse", "HEAD"), head)            # history untouched
+        self.assertEqual(self.follow_problems(), [])                                 # left alone, quietly
+
     def test_failing_tests_after_merge_requeue_on_fresh_main(self):
         tid = tasks.add(self.conn, "作業", "")
         self.fake()

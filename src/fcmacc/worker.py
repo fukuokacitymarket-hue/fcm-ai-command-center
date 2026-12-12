@@ -197,11 +197,11 @@ def merge_one(conn, t, cfg, actor):
     conn.execute("UPDATE tasks SET merged_at=?, merge_note=? WHERE id=?", (time.time(), "merged " + head[:10], t["id"]))
     audit.log(conn, actor, "task.merged", "task #%d merged into %s (%s)" % (t["id"], base, head[:10]), task_id=t["id"])
     _remove_worktree(t["id"])
-    follow_main(remote, base)
+    follow_main(remote, base, conn, actor)
     return "merged"
 
 
-def follow_main(remote, base):
+def follow_main(remote, base, conn=None, actor="worker"):
     """Bring the main checkout along (launchd runs the code from there), when nobody is editing it.
 
     Edits under records/ alone do not count: the audit mirror records/events/*.jsonl changes all the time.
@@ -212,6 +212,10 @@ def follow_main(remote, base):
     #20: local commits that only touch records/ (the audit mirror, worklogs) are moved on top of the remote
     with a rebase, provided no locally edited file is also changed by the incoming commits. A failed rebase
     is aborted. Nothing is pushed: the next records commit goes out with the next human or AI push.
+
+    #26: a rebase that times out is aborted; a local merge commit is left alone (a rebase would flatten it);
+    an autostash that comes back with conflicts is not a success: it is logged (worker.follow_problem, shown in
+    the morning report) and False is returned. The edits stay safe in the stash.
     """
     if _git(["rev-parse", "--abbrev-ref", "HEAD"], paths.ROOT).strip() != base:
         return False
@@ -223,7 +227,11 @@ def follow_main(remote, base):
     _git(["fetch", "-q", remote, base], paths.ROOT, check=False)
     _git(["merge", "-q", "--ff-only", target], paths.ROOT, check=False)
     if _rev("HEAD") != _rev(target) and _rev_ok(target):
-        _rebase_records_only(target, dirty)
+        _ok, problem = _rebase_records_only(target, dirty)
+        if problem:
+            if conn is not None:
+                audit.log(conn, actor, "worker.follow_problem", "手元mainの追随：" + problem)
+            return False
     return _is_ancestor(target, "HEAD")
 
 
@@ -240,22 +248,46 @@ def _is_ancestor(a, b):
                           capture_output=True).returncode == 0
 
 
+REBASE_TIMEOUT = 120
+
+
+def _run_rebase(target):
+    return subprocess.run(["git", "rebase", "-q", "--autostash", target], cwd=str(paths.ROOT),
+                          capture_output=True, text=True, timeout=REBASE_TIMEOUT)
+
+
+def _unmerged():
+    return [f for f in _git(["diff", "--name-only", "--diff-filter=U"], paths.ROOT, check=False).splitlines() if f]
+
+
 def _rebase_records_only(target, dirty):
-    """Rebase local records-only commits onto target. Returns True when done, False when left alone."""
+    """Rebase local records-only commits onto target.
+
+    Returns (done, problem): done is True when HEAD now sits on top of target; problem is a short note for a
+    person when something went wrong (None when the rebase was simply not tried, or worked)."""
     if _is_ancestor(target, "HEAD"):
-        return True                                       # already on top of the remote
+        return True, None                                 # already on top of the remote
+    if _git(["rev-list", "--merges", target + "..HEAD"], paths.ROOT, check=False).strip():
+        return False, None                                # a local merge commit: a rebase would flatten it
     local = [f for f in _git(["log", "--format=", "--name-only", target + "..HEAD"], paths.ROOT).splitlines() if f]
     if not local or any(not f.startswith("records/") for f in local):
-        return False                                      # real local work: a person decides
+        return False, None                                # real local work: a person decides
     incoming = set(f for f in _git(["diff", "--name-only", "HEAD..." + target], paths.ROOT).splitlines() if f)
     if incoming & set(dirty):
-        return False                                      # the uncommitted edit would clash
-    p = subprocess.run(["git", "rebase", "-q", "--autostash", target], cwd=str(paths.ROOT),
-                       capture_output=True, text=True, timeout=120)
+        return False, None                                # the uncommitted edit would clash
+    try:
+        p = _run_rebase(target)
+    except subprocess.TimeoutExpired:
+        _git(["rebase", "--abort"], paths.ROOT, check=False)
+        return False, "載せ直しが%d秒で終わらず、中止して元に戻した" % REBASE_TIMEOUT
     if p.returncode != 0:
         _git(["rebase", "--abort"], paths.ROOT, check=False)
-        return False
-    return True
+        return False, None
+    clash = _unmerged()
+    if clash or "autostash" in ((p.stderr or "") + (p.stdout or "")).lower() and "conflict" in (p.stderr or "").lower():
+        return False, ("載せ直しは済んだが、手元の編集（autostash）の戻しが衝突した：%s。編集は stash に残っている"
+                       "（git stash list）。衝突を解いてから stash を消す" % ("、".join(clash) or "ファイル不明"))
+    return True, None
 
 
 # ------------------------------------------------------------------ prompts
