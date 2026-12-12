@@ -163,7 +163,7 @@ def codex_used(rl, now, unknown_as_full=False, budget=None):
         budget = budget or usage.load_budget()
         warn = budget["codex"]["weekly_thresholds_percent"]["warn"]
         age = _record_age(rl, now)
-        if age is not None and age > STALE_SECONDS and used >= warn:
+        if (age is None or age > STALE_SECONDS) and used >= warn:     # no readable time: age unknown
             return 100.0
     return used
 

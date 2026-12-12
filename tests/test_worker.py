@@ -98,6 +98,8 @@ class TestBreaker(Base):
         self.assertEqual(breaker.codex_used(old, now, True), 100.0)           # stale and high: not trusted
         self.assertEqual(breaker.codex_used(dict(old, used_percent=30), now, True), 30)    # stale but low
         self.assertEqual(breaker.codex_used(dict(old, timestamp=iso(now - 600)), now, True), 70)  # fresh
+        self.assertEqual(breaker.codex_used(dict(old, timestamp="?"), now, True), 100.0)          # age unknown
+        self.assertEqual(breaker.codex_used(dict(old, timestamp="?", used_percent=10), now, True), 10)
 
     def test_codex_use_is_read_again_between_reviews(self):                   # #37
         a = tasks.add(self.conn, "一つ目", "")
