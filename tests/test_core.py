@@ -162,6 +162,32 @@ class TestTasks(unittest.TestCase):
         self.assertEqual(tasks.get(c, t1)["status"], "done")
         self.assertEqual(tasks.claim(c, "codex")["id"], t2)
 
+    def test_transitions_need_the_right_state_and_owner(self):                  # #41
+        c = fresh()
+        t = tasks.add(c, "作業")
+        with self.assertRaises(ValueError):
+            tasks.submit_for_review(c, t, "claude", "", "", "codex")          # not worked on
+        with self.assertRaises(ValueError):
+            tasks.review(c, t, "codex", True)                                 # not in review
+        with self.assertRaises(ValueError):
+            tasks.fail(c, t, "claude", "x")                                   # nothing running
+        tasks.claim_for_session(c, t, "claude:session", "sess-A")
+        with self.assertRaises(tasks.TaskOwned):                              # another live session
+            tasks.complete(c, t, "claude:session", session_id="sess-B")
+        with self.assertRaises(tasks.TaskOwned):
+            tasks.set_progress(c, t, "x", "claude:session", session_id="sess-B")
+        tasks.set_progress(c, t, "途中", "claude:session", session_id="sess-A")
+        tasks.submit_for_review(c, t, "claude:session", "", "", "codex", session_id="sess-A")
+        tasks.submit_for_review(c, t, "claude:session", "", "", "codex")      # a resubmission is fine
+        tasks.review(c, t, "codex", True)
+        with self.assertRaises(ValueError):
+            tasks.review(c, t, "codex", False)                                # no second verdict
+        with self.assertRaises(ValueError):
+            tasks.complete(c, t, "claude:session")                            # already done
+        l2 = tasks.add(c, "本番", risk="L2")
+        self.assertIsNone(tasks.claim(c, "worker"))                           # L2 is not handed out by default
+        self.assertEqual(tasks.claim(c, "human:x", risks=("L2",))["id"], l2)
+
     def test_lease_expiry_requeues(self):
         c = fresh()
         t = tasks.add(c, "x")

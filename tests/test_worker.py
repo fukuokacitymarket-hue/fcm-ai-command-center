@@ -225,6 +225,11 @@ class TestAutoMerge(Base):
         self.fake()
         worker.run(self.conn, live=True, max_tasks=1)                       # exec -> review
         tasks.complete(self.conn, tid, "claude:session")                    # skips the review
+        self.assertIsNone(tasks.get(self.conn, tid)["reviewer"])            # #41: closed by hand, never merged
+        self.assertEqual(self.merges_of(worker.run(self.conn, live=True, max_tasks=1)), [])
+        self.assertNotIn("task #%d" % tid, self.origin_log())
+        # a 'done' row that still names a reviewer without a review (written around tasks.py) is refused too
+        self.conn.execute("UPDATE tasks SET reviewer='codex' WHERE id=?", (tid,))
         self.assertEqual(self.merges_of(worker.run(self.conn, live=True, max_tasks=1)), ["not-reviewed"])
         t = tasks.get(self.conn, tid)
         self.assertEqual(t["status"], "review")

@@ -250,6 +250,7 @@ class TestScenarios(AutopilotCase):
         a = tasks.add(self.conn, "作業A", "")
         b = tasks.add(self.conn, "作業B", "")
         autopilot.set_goal(self.conn, "AとB", [a, b], MAIN)
+        tasks.claim_for_session(self.conn, a, "claude:session", MAIN)
         tasks.submit_for_review(self.conn, a, "claude:session", "", "", "codex")
         tasks.complete(self.conn, b, "claude:session")
         out = self.hook(verify=(False, "FAILED (errors=1)"))

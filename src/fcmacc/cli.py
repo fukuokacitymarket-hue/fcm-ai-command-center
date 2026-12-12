@@ -59,14 +59,22 @@ def cmd_task(a, conn):
     elif a.sub == "claim":
         t = tasks.claim(conn, _actor(a), a.cls.split(",") if a.cls else None)
         print(json.dumps(dict(t), ensure_ascii=False, indent=1) if t else "進められるタスクはありません")
-    elif a.sub == "done":
-        tasks.complete(conn, a.id, _actor(a), a.result or "", a.handoff or "")
-    elif a.sub == "review-request":
-        tasks.submit_for_review(conn, a.id, _actor(a), a.result or "", a.handoff or "", a.reviewer)
-    elif a.sub == "review":
-        tasks.review(conn, a.id, _actor(a), a.accept, a.notes or "")
-    elif a.sub == "fail":
-        tasks.fail(conn, a.id, _actor(a), a.error)
+    elif a.sub in ("done", "review-request", "review", "fail", "progress"):
+        try:                                                    # #41: refused transitions say why, exit 3
+            if a.sub == "done":
+                tasks.complete(conn, a.id, _actor(a), a.result or "", a.handoff or "", session_id=_session(a))
+            elif a.sub == "review-request":
+                tasks.submit_for_review(conn, a.id, _actor(a), a.result or "", a.handoff or "", a.reviewer,
+                                        session_id=_session(a))
+            elif a.sub == "review":
+                tasks.review(conn, a.id, _actor(a), a.accept, a.notes or "")
+            elif a.sub == "fail":
+                tasks.fail(conn, a.id, _actor(a), a.error, session_id=_session(a))
+            else:
+                tasks.set_progress(conn, a.id, a.text, _actor(a), session_id=_session(a))
+        except (tasks.TaskOwned, ValueError, PermissionError) as e:
+            print("できません：%s" % e)
+            raise SystemExit(3)
     elif a.sub == "show":
         print(json.dumps(dict(tasks.get(conn, a.id)), ensure_ascii=False, indent=1))
     elif a.sub == "start":
@@ -79,8 +87,6 @@ def cmd_task(a, conn):
             print("開始できません：%s。%s" % (e, START_HINTS.get(_status(conn, a.id), "")))
             raise SystemExit(3)
         print("作業場所：%s（ブランチ %s）" % (path, branch))
-    elif a.sub == "progress":
-        tasks.set_progress(conn, a.id, a.text, _actor(a))
     elif a.sub == "resume":
         try:
             tasks.resume(conn, a.id, _actor(a), a.reason or "")

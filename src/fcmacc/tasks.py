@@ -24,6 +24,27 @@ class TaskOwned(Exception):
     """The task is owned by another live session or worker: do not touch it."""
 
 
+def _require(conn, task_id, allowed, what):
+    """#41: a transition only from the states it is meant for. Returns the row."""
+    t = get(conn, task_id)
+    if not t:
+        raise ValueError("タスク #%s はありません" % task_id)
+    if t["status"] not in allowed:
+        raise ValueError("タスク #%d は%sできません（状態：%s）" % (task_id, what, status_ja(t["status"])))
+    return t
+
+
+def _require_owner(t, session_id, now=None):
+    """#41: a session may not act on a task another live session owns (the worker passes no session)."""
+    now = time.time() if now is None else now
+    if session_id and t["status"] == "claimed" and t["owner_session_id"] and t["owner_session_id"] != session_id \
+            and (t["lease_until"] or 0) > now:
+        raise TaskOwned("タスク #%d は会話 %s が作業中です" % (t["id"], t["owner_session_id"][:8]))
+
+
+DEFAULT_RISKS = ("L0", "L1")    # #41: claim never hands out an L2 task unless asked to
+
+
 def add(conn, title, body="", task_class="general", priority=50, risk="L0",
         parent_id=None, depends_on=None, idempotency_key=None, actor="human"):
     now = time.time()
@@ -52,7 +73,9 @@ def _deps_done(conn, depends_on):
 
 
 def claim(conn, worker, task_classes=None, lease_seconds=LEASE_SECONDS, risks=None):
-    """Atomically lease the highest-priority runnable task. Returns row or None."""
+    """Atomically lease the highest-priority runnable task. Returns row or None.
+    risks: the risk levels to hand out; L2 only when the caller names it (#41)."""
+    risks = DEFAULT_RISKS if risks is None else risks
     requeue_expired(conn)
     now = time.time()
     conn.execute("BEGIN IMMEDIATE")
@@ -141,7 +164,11 @@ def heartbeat_session(conn, session_id, lease_seconds=SESSION_LEASE_SECONDS, now
     return ids
 
 
-def set_progress(conn, task_id, text, actor="system"):
+def set_progress(conn, task_id, text, actor="system", session_id=None):
+    t = get(conn, task_id)
+    if not t:
+        raise ValueError("タスク #%s はありません" % task_id)
+    _require_owner(t, session_id)
     conn.execute("UPDATE tasks SET progress=?, heartbeat_at=? WHERE id=?", (redact(text)[:1000], time.time(), task_id))
     audit.log(conn, actor, "task.progress", "task #%d: %s" % (task_id, text[:200]), task_id=task_id)
 
@@ -181,9 +208,12 @@ def requeue_expired(conn):
     return n
 
 
-def submit_for_review(conn, task_id, worker, result, handoff, reviewer, sha=None):
+def submit_for_review(conn, task_id, worker, result, handoff, reviewer, sha=None, session_id=None):
     """Work done; an independent reviewer (different agent) must accept it.
-    sha: the branch commit being submitted. The merge takes exactly that commit (#34)."""
+    sha: the branch commit being submitted. The merge takes exactly that commit (#34).
+    #41: only a task being worked on (or already in review: a resubmission) can be submitted."""
+    t = _require(conn, task_id, ("claimed", "review"), "提出")
+    _require_owner(t, session_id)
     if reviewer == worker:
         raise ValueError("レビュー担当は作業者と別にしてください（独立レビュー）")
     conn.execute(
@@ -210,7 +240,7 @@ def same_vendor(a, b):
 
 
 def review(conn, task_id, reviewer, accept, notes=""):
-    t = get(conn, task_id)
+    t = _require(conn, task_id, ("review",), "レビュー")      # #41: no verdict on a task not in review
     if t["reviewer"] and t["reviewer"] != reviewer:
         raise ValueError("タスク #%d のレビュー担当は %s です" % (task_id, t["reviewer"]))
     if same_vendor(t["claimed_by"], reviewer):
@@ -221,17 +251,24 @@ def review(conn, task_id, reviewer, accept, notes=""):
               task_id=task_id, detail={"notes": notes, "accept": bool(accept)})
 
 
-def complete(conn, task_id, worker, result="", handoff=""):
+def complete(conn, task_id, worker, result="", handoff="", session_id=None):
+    """Close a task by hand (e.g. replaced by another). #41: not twice, not a task another session owns, and the
+    reviewer is cleared: a task closed this way was not reviewed, so it is never merged (#34) nor listed as
+    waiting to be merged."""
+    t = _require(conn, task_id, ("queued", "claimed", "review", "blocked_approval", "failed"), "完了に")
+    _require_owner(t, session_id)
     conn.execute(
-        "UPDATE tasks SET status='done', result=?, handoff=?, lease_until=NULL, owner_session_id=NULL, updated_at=? "
-        "WHERE id=?",
+        "UPDATE tasks SET status='done', result=?, handoff=?, reviewer=NULL, lease_until=NULL, owner_session_id=NULL, "
+        "updated_at=? WHERE id=?",
         (redact(result), redact(handoff), time.time(), task_id),
     )
     audit.log(conn, worker, "task.done", "task #%d done" % task_id, task_id=task_id)
 
 
-def fail(conn, task_id, worker, error):
-    t = get(conn, task_id)
+def fail(conn, task_id, worker, error, session_id=None):
+    # #41: a running task, one in review, or a reviewed one the merge step sends back (worker._rework)
+    t = _require(conn, task_id, ("claimed", "review", "done"), "失敗に")
+    _require_owner(t, session_id)
     new = "failed" if t["attempts"] >= t["max_attempts"] else "queued"
     conn.execute("UPDATE tasks SET status=?, result=?, claimed_by=NULL, owner_session_id=NULL, lease_until=NULL, "
                  "updated_at=? WHERE id=?", (new, redact(error), time.time(), task_id))

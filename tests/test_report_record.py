@@ -23,6 +23,8 @@ class TestTrackRecord(unittest.TestCase):
         paths.DATA_DIR = self.saved
 
     def submit(self, tid, who, reviewer="codex"):
+        if tasks.get(self.conn, tid)["status"] == "queued":            # #41: submitted from work, not the queue
+            self.conn.execute("UPDATE tasks SET status='claimed' WHERE id=?", (tid,))
         tasks.submit_for_review(self.conn, tid, who, "branch", "メモ", reviewer)
 
     def test_outcomes_count_for_the_last_submitter(self):
