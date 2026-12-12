@@ -516,6 +516,9 @@ def cmd_backup(a, conn):
         print(json.dumps({"ok": ok, **d}, ensure_ascii=False, indent=1))
         sys.exit(0 if ok else 1)
     elif a.sub == "restore":
+        if not _actor(a).startswith("human:"):         # #44: replacing the live DB is a person's decision
+            print("復元できません：DB の復元は人が行います（--actor human:<名前>）")
+            raise SystemExit(3)
         r = db.restore(a.file)
         ok, msg = audit.verify(r)
         # #44: the restore itself is recorded in the restored DB (the replaced one is kept aside)

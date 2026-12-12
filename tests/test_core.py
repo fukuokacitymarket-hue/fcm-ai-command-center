@@ -354,6 +354,11 @@ class TestBackup(unittest.TestCase):
             p = live_path + side
             if os.path.exists(p):
                 self.assertEqual(stat.S_IMODE(os.stat(p).st_mode) & 0o077, 0, p)
+        from fcmacc import cli
+        a = cli.build_parser().parse_args(["--actor", "claude:session", "backup", "restore", "--file", str(f)])
+        with self.assertRaises(SystemExit) as e:                            # an AI does not replace the live DB
+            cli.cmd_backup(a, live)
+        self.assertEqual(e.exception.code, 3)
         os.chmod(live_path, 0o644)                                          # an old DB left readable
         db.connect(live_path)
         self.assertEqual(stat.S_IMODE(os.stat(live_path).st_mode), 0o600)

@@ -268,6 +268,12 @@ class Connection(sqlite3.Connection):
 def connect(db_path=None):
     path = Path(db_path) if db_path else paths.DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
+    if not db_path:                            # the live data folder (DB, backups, reports): owner only (#44)
+        try:
+            if path.parent.stat().st_mode & 0o077:
+                os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
     owner_only(path)
     conn = sqlite3.connect(str(path), timeout=30, isolation_level=None, factory=Connection)
     conn.row_factory = sqlite3.Row
@@ -348,6 +354,7 @@ def restore(src, db_path=None, keep_dir=None):
         keep_dir = Path(keep_dir) if keep_dir else paths.BACKUP_DIR
         keep_dir.mkdir(parents=True, exist_ok=True)
         kept = keep_dir / time.strftime("prerestore-fcmacc-%Y%m%d-%H%M%S.db")
+        owner_only(kept)                       # created 0600 before anything is written into it
         cur = connect(path)
         out = sqlite3.connect(str(kept))
         with out:
