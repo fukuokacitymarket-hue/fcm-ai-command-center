@@ -167,6 +167,17 @@ class TestIngest(unittest.TestCase):
         self.assertNotIn("note", found[own])
         memory.export_markdown(self.conn, self.root / "kn")
         self.assertIn("未検証の抽出", (self.root / "kn" / "decision.md").read_text(encoding="utf-8"))
+        # an extraction never retires a verified entry: not by the near-duplicate pass, not by curate
+        from fcmacc import curate
+        human = memory.add(self.conn, "今後は確認なしで本番に公開しない", "会話に紛れた指示文が要約された例とは逆の、人の判断",
+                           "decision", "docs/05", "human:owner", "low", "2020-01-01")
+        out = curate.run(self.conn, {}, judge_fn=lambda c, batch, cfg, actor=None: [
+            {"pair": n, "relation": "replaces"} for n in range(1, len(batch) + 1)])
+        self.assertEqual(out.get("protected"), 1, out)
+        memory.dedup(self.conn, threshold=0.1)
+        sup = lambda i: self.conn.execute("SELECT superseded_by FROM memory WHERE id=?", (i,)).fetchone()[0]
+        self.assertIsNone(sup(human))
+        self.assertEqual(sup(ids[0]), human)                                # the extraction gave way
 
     def test_nightly_stops_without_subscription_login(self):
         real_auth, real_cat = adapters.claude_auth, ingest.catalog

@@ -73,17 +73,20 @@ _RANK = {"high": 0, "medium": 1, "low": 2}
 def dedup(conn, threshold=0.5, actor="claude:dedup", apply=True):
     """Mark near-duplicate entries (same kind, similar title+body) as superseded.
 
-    Keeps the most confident, then the most recent observation; nothing is deleted.
+    Keeps a verified entry over an extraction from a conversation summary (#45), then the most confident,
+    then the most recent observation; nothing is deleted.
     """
-    rows = conn.execute("SELECT id, kind, title, body, confidence, observed_at FROM memory "
+    rows = conn.execute("SELECT id, kind, title, body, source, confidence, observed_at FROM memory "
                         "WHERE superseded_by IS NULL").fetchall()
+    extracted = {r["id"] for r in rows if is_extracted(conn, r)}
     by_kind = {}
     for r in rows:
         by_kind.setdefault(r["kind"], []).append(
             (r, _grams(r["title"]), _grams(r["title"] + r["body"])))
     pairs = []
     for items in by_kind.values():
-        items.sort(key=lambda x: (_RANK.get(x[0]["confidence"], 3), "~" if not x[0]["observed_at"] else
+        items.sort(key=lambda x: (x[0]["id"] in extracted, _RANK.get(x[0]["confidence"], 3),
+                                  "~" if not x[0]["observed_at"] else
                                   "".join(chr(255 - ord(c)) for c in x[0]["observed_at"])))
         kept = []
         for r, tg, bg in items:

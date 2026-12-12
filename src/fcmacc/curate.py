@@ -128,6 +128,10 @@ def run(conn, cfg, max_pairs=50, actor="claude:curate", judge_fn=None):
                 continue  # not answered: ask again another night
             checked.add(_pair_key(old["id"], new["id"]))
             cur = conn.execute("SELECT superseded_by FROM memory WHERE id=?", (old["id"],)).fetchone()
+            if (rel in ("replaces", "duplicate") and memory.is_extracted(conn, new)
+                    and not memory.is_extracted(conn, old)):
+                out["protected"] = out.get("protected", 0) + 1   # #45: an extraction never retires a verified entry
+                continue
             if rel in ("replaces", "duplicate") and cur["superseded_by"] is None:
                 memory.supersede(conn, old["id"], new["id"], actor)
                 out["replaced" if rel == "replaces" else "duplicate"] += 1
