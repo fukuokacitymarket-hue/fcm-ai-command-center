@@ -435,7 +435,11 @@ def cmd_approval(a, conn):
                                  "ORDER BY id DESC LIMIT 30").fetchall(),
                     ["id", "status", "task_id", "requested_by", "decided_by", "action", "reason"])
     else:
-        tasks.decide_approval(conn, a.id, a.sub == "approve", a.actor or "")
+        try:
+            tasks.decide_approval(conn, a.id, a.sub == "approve", a.actor or "")
+        except (ValueError, PermissionError) as e:            # #39: unknown, already decided, not a human
+            print("決められません：%s" % e)
+            raise SystemExit(3)
         print("承認 #%d を%s" % (a.id, "承認しました" if a.sub == "approve" else "却下しました"))
 
 

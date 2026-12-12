@@ -281,9 +281,17 @@ def decide_approval(conn, approval_id, approve, human):
     if not human.startswith("human:"):
         raise PermissionError("承認を決められるのは人（actor が 'human:<名前>'）だけです")
     a = conn.execute("SELECT * FROM approvals WHERE id=?", (approval_id,)).fetchone()
+    if not a:
+        raise ValueError("承認 #%s はありません" % approval_id)
     status = "approved" if approve else "rejected"
-    conn.execute("UPDATE approvals SET status=?, decided_by=?, decided_at=? WHERE id=?",
-                 (status, human, time.time(), approval_id))
+    # #39: only a pending request can be decided, once. A decided one is not overwritten (a rejected merge
+    # cannot be turned into an approval afterwards, nor an approval into a rejection that re-cancels a task).
+    cur = conn.execute("UPDATE approvals SET status=?, decided_by=?, decided_at=? WHERE id=? AND status='pending'",
+                       (status, human, time.time(), approval_id))
+    if cur.rowcount != 1:
+        raise ValueError("承認 #%d はもう決まっています（%s、%s）" % (
+            approval_id, {"approved": "承認済み", "rejected": "却下済み"}.get(a["status"], a["status"]),
+            a["decided_by"] or "-"))
     if a["task_id"] and (a["action"] or "").startswith("merge task #"):
         # #38: a merge approval leaves the reviewed task as it is ('done'); the next merge run takes it.
         # A rejection only records why it is not merged.

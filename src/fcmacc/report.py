@@ -103,6 +103,14 @@ def daily(conn, now=None, hours=24):
     lines += ["- %s：%s" % (who, "、".join("%s %d" % kv for kv in s.items())) for who, s in sorted(rec.items())] or ["なし"]
     lines += ["", "## 承認待ち（L2）"]
     lines += ["- 承認#%d（タスク#%s）%s — %s" % (r["id"], r["task_id"], r["action"], r["reason"]) for r in appr] or ["なし"]
+    # #39: every decision, so that one made under a borrowed 'human:' name is seen by the owner the next morning
+    decided = conn.execute("SELECT id, task_id, action, status, decided_by, decided_at FROM approvals "
+                           "WHERE decided_at >= ? ORDER BY id", (since,)).fetchall()
+    lines += ["", "## 承認の決定（直近%d時間。決めた人は自己申告なので、覚えのないものは知らせてください）" % hours]
+    lines += ["- 承認#%d（タスク#%s）%s：%s（%s、%s）" % (
+        r["id"], r["task_id"], r["action"], {"approved": "承認", "rejected": "却下"}.get(r["status"], r["status"]),
+        r["decided_by"] or "-", time.strftime("%m/%d %H:%M", time.localtime(r["decided_at"]))) for r in decided] \
+        or ["なし"]
 
     def reason(task_id, kind):
         row = conn.execute("SELECT summary FROM events WHERE task_id=? AND kind=? ORDER BY id DESC LIMIT 1",
