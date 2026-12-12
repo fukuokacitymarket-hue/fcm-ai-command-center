@@ -8,7 +8,7 @@
 - 開発はタスク表（`bin/fcmacc task list`）。ワーカーが夜（0:30・4:00）にL0/L1を実装し、別ベンダーがレビュー、合格かつテスト合格ならmainへ取り込む（`docs/08`）。#1〜#19 は取り込み済み。高リスク#2・#3の直し方は `docs/16-high-risk-2-3.md`（オーナーの操作待ち）。
 - 自動継続はセッション単位（`docs/14-autopilot.md`）：役割が worker/orchestrator で自分のゴールを持つセッションだけ継続。開発を任されたら `bin/fcmacc goal set "…" --tasks N`、`task start` で所有権を取る。他セッションが所有するタスクには触れない。会話の終了時（SessionEnd）に所有タスクは解放される（#18）。
 - **Bash はサンドボックスの中**（12/12、#25、docs/14）：書けるのはリポジトリと一時フォルダ、通信は github.com だけ。タスクの操作は `/Users/inoueyu/fcm-ai-command-center/bin/fcmacc …` を**単独のコマンドで**呼ぶ（`&&` や `$変数` を入れるとサンドボックスの外に出られない）。main の bin/src/config は書けない。#20〜#25 は Muse のレビューで取り込み済み（12/12 午後）。提出・取り込み時のテストは sandbox-exec の中で動く（#23、`fcmacc confine check` で実地確認済み）。fcmacc の一言は日本語（#25）。
-- **Muse へのレビュー依頼は会話から自分でできる**：設定 v4 で Chrome の操作を許可した。`review packet` → Chrome で muse.ai に添付して送る → 答えの JSON を `review import`（docs/08）。夜のワーカーからは使えない。#26（手元mainの載せ直しの後始末）・#27（--help の日本語化）・#28（タイムアウト後の確認）・#29（朝の報告の英語）・#30（引数エラーの日本語化）も取り込み済み。待ち行列は空。
+- **Muse へのレビュー依頼は会話から自分でできる**：設定 v4 で Chrome の操作を許可した。`review packet` → Chrome で muse.ai に添付して送る → 答えの JSON を `review import`（docs/08）。夜のワーカーからは使えない。#26（手元mainの載せ直しの後始末）・#27（--help の日本語化）・#28（タイムアウト後の確認）・#29（朝の報告の英語）・#30（引数エラーの日本語化）・#31（包んだテストからホームを読めなくする）・#32（`confine check --tests`）も取り込み済み。待ち行列は空。
 - NEXT FOOD（飲食出店者紹介）投稿画像：`tools/nextfood/`＋`docs/17-next-food.md`。12/13舞鶴E・F枠は完成し、Drive「20261213 舞鶴/03_SNS投稿_NEXT_FOOD_E・F枠」に保存済み。次回1/10は日付の「7」が雛形に無い（open-issues #26）。
 
 ## 稼働中のもの
