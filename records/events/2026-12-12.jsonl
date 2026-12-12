@@ -558,3 +558,4 @@
 {"ts": "2026-12-12T10:11:06+0900", "actor": "claude:opus-5.5", "kind": "task.review_requested", "task_id": 23, "summary": "task #23 -> review by codex", "detail": {}, "hash": "ba939c43de2dbe68"}
 {"ts": "2026-12-12T10:11:08+0900", "actor": "claude:session", "kind": "task.claim", "task_id": 24, "summary": "task #24 started in session 99019a87 (task/24)", "detail": {}, "hash": "3671e41fee82a369"}
 {"ts": "2026-12-12T10:12:05+0900", "actor": "claude:opus-5.5", "kind": "task.review_requested", "task_id": 24, "summary": "task #24 -> review by codex", "detail": {}, "hash": "753889c0a0b1f0e3"}
+{"ts": "2026-12-12T10:12:55+0900", "actor": "autopilot:99019a87", "kind": "autopilot.goal_cleared", "task_id": null, "summary": "session 99019a87: goal complete: tasks submitted/done and tests pass", "detail": {}, "hash": "0e2419ee874cb3f3"}
