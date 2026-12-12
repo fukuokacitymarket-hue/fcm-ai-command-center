@@ -218,7 +218,8 @@ def merge_one(conn, t, cfg, actor):
     remote, base = cfg.get("remote", "origin"), base_branch(cfg)
     _git(["fetch", "-q", remote, base], paths.ROOT)
     target = "%s/%s" % (remote, base)
-    why = review_gate(conn, t["id"], branch, mainline=[target, base])
+    # only the remote main counts as "main": unpushed commits on the local main are not reviewed work either
+    why = review_gate(conn, t["id"], branch, mainline=[target])
     if why:
         _back_to_review(conn, t, actor, why, branch)
         return "not-reviewed"
