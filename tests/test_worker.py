@@ -87,6 +87,45 @@ class TestBreaker(Base):
         breaker.refresh(self.conn, now=now + 7200, rl=self.rl)
         self.assertFalse(breaker.is_open(self.conn, "codex", now + 7200))
 
+    def test_codex_used_for_routing(self):                                      # #37
+        now = time.time()
+        iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))   # noqa: E731
+        self.assertIsNone(breaker.codex_used(None, now))
+        self.assertEqual(breaker.codex_used(None, now, unknown_as_full=True), 100.0)
+        self.assertEqual(breaker.codex_used({"used_percent": 99, "resets_at": now - 1}, now, True), 0.0)  # reset
+        old = {"used_percent": 70, "resets_at": now + 86400, "timestamp": iso(now - 7 * 3600)}
+        self.assertEqual(breaker.codex_used(old, now), 70)                    # interactive views keep the figure
+        self.assertEqual(breaker.codex_used(old, now, True), 100.0)           # stale and high: not trusted
+        self.assertEqual(breaker.codex_used(dict(old, used_percent=30), now, True), 30)    # stale but low
+        self.assertEqual(breaker.codex_used(dict(old, timestamp=iso(now - 600)), now, True), 70)  # fresh
+
+    def test_codex_use_is_read_again_between_reviews(self):                   # #37
+        a = tasks.add(self.conn, "一つ目", "")
+        b = tasks.add(self.conn, "二つ目", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=2)                       # both executed by claude
+        self.assertEqual([tasks.get(self.conn, t)["status"] for t in (a, b)], ["review", "review"])
+        inner = adapters.run
+
+        def run(*args, **kw):
+            res = inner(*args, **kw)
+            self.rl = {"used_percent": 99.0, "resets_at": FUTURE}          # the first review spends the rest
+            return res
+        adapters.run = run
+        out = worker.run(self.conn, live=True, max_tasks=0)
+        reviews = [s["review"] for s in out["steps"] if "review" in s]
+        self.assertEqual(reviews[1], "waiting")
+        self.assertEqual(sum(1 for c in self.calls if c[1] == "review"), 1)
+
+    def test_no_codex_record_means_no_work_for_codex(self):                   # #37
+        self.rl = None
+        tasks.add(self.conn, "作業", "")
+        self.fake()
+        worker.run(self.conn, live=True, max_tasks=1)
+        out = worker.run(self.conn, live=True, max_tasks=0)
+        self.assertEqual([s["review"] for s in out["steps"] if "review" in s], ["waiting"])
+        self.assertNotIn("codex", [c[0] for c in self.calls])
+
     def test_claude_cooldown_doubles_and_classify(self):
         now = time.time()
         u1 = breaker.trip(self.conn, "claude", "x", now=now)

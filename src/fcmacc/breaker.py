@@ -131,12 +131,50 @@ def refresh(conn, now=None, actor="breaker", rl=None):
     return {a: get(conn, a) for a in AGENTS}
 
 
-def quota_view(conn, now=None, rl=None):
+STALE_SECONDS = 6 * 3600
+
+
+def _record_age(rl, now):
+    """Seconds since the rate-limit record was written, or None when it carries no readable time."""
+    ts = (rl or {}).get("timestamp") or ""
+    try:
+        from datetime import datetime
+        return now - datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except (ValueError, TypeError):
+        return None
+
+
+def codex_used(rl, now, unknown_as_full=False, budget=None):
+    """Codex used percent for routing, or None when unknown and unknown_as_full is off (#37).
+
+    - The window has reset since the record: 0 (a fresh window), not the old figure.
+    - No record: unknown. With unknown_as_full (the unattended worker) Codex counts as full: past 100% it
+      draws paid credits, which policy forbids, so not knowing is not a reason to send work to it.
+    - A record older than STALE_SECONDS whose figure is at or above the warn threshold: counted as full too,
+      because use since then (other sessions, other machines) is not visible.
+    """
+    if not rl or rl.get("used_percent") is None:
+        return 100.0 if unknown_as_full else None
+    resets = float(rl.get("resets_at") or 0)
+    if resets and resets <= now:
+        return 0.0
+    used = float(rl["used_percent"])
+    if unknown_as_full:
+        budget = budget or usage.load_budget()
+        warn = budget["codex"]["weekly_thresholds_percent"]["warn"]
+        age = _record_age(rl, now)
+        if age is not None and age > STALE_SECONDS and used >= warn:
+            return 100.0
+    return used
+
+
+def quota_view(conn, now=None, rl=None, unknown_as_full=False):
     """Router input: used percent per agent, 100 when the breaker is open (any agent, gemini included)."""
     now = time.time() if now is None else now
     q = {}
-    if rl and rl.get("used_percent") is not None:
-        q["codex"] = rl["used_percent"]
+    used = codex_used(rl, now, unknown_as_full)
+    if used is not None:
+        q["codex"] = used
     for (key,) in conn.execute("SELECT key FROM meta WHERE key LIKE 'breaker:%'"):
         a = key.split(":", 1)[1]
         if is_open(conn, a, now):

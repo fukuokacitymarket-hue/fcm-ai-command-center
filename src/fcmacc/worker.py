@@ -567,12 +567,17 @@ def run(conn, live=None, max_tasks=None, actor="worker", now=None):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return {"skipped": "another worker is running"}
-    try:
+    def fresh_quota(when=None):
+        """#37: read the Codex record again before every step: the previous step may have used Codex."""
         rl = usage.codex_latest_rate_limits()
-        states = breaker.refresh(conn, now=now, actor=actor, rl=rl)
+        states = breaker.refresh(conn, now=when, actor=actor, rl=rl)
+        return states, breaker.quota_view(conn, now=when, rl=rl, unknown_as_full=True)
+
+    try:
+        states, quota = fresh_quota(now)
         if not adapters.claude_auth()[0]:
             breaker.trip(conn, "claude", "Claude CLI not logged in with a subscription", actor=actor)
-        quota = breaker.quota_view(conn, now=now, rl=rl)
+            states, quota = fresh_quota(now)
         cfg["_missing"] = [a for a, s in adapters.available_agents().items() if s["installed"] is False]
         out = {"live": live, "quota": quota, "breakers": {a: s["open"] for a, s in states.items()}, "steps": []}
         if not live:
@@ -581,8 +586,8 @@ def run(conn, live=None, max_tasks=None, actor="worker", now=None):
                                                                             exclude_agents=cfg["_missing"])})
             return out
         for t in conn.execute("SELECT * FROM tasks WHERE status='review' ORDER BY priority DESC, id").fetchall():
+            _states, quota = fresh_quota()
             out["steps"].append({"task": t["id"], "review": review_one(conn, t, cfg, quota, actor)})
-            quota = breaker.quota_view(conn, rl=rl)
         if cfg.get("auto_merge"):
             for t in conn.execute("SELECT * FROM tasks WHERE status='done' AND merged_at IS NULL "
                                   "AND reviewer IS NOT NULL ORDER BY id").fetchall():
@@ -595,13 +600,14 @@ def run(conn, live=None, max_tasks=None, actor="worker", now=None):
                             risks=cfg["risks"])
             if not t:
                 break
+            _states, quota = fresh_quota()
             try:
                 res = execute(conn, t, cfg, quota, actor)
             except Exception as e:  # keep the loop alive; the task records the error
                 tasks.fail(conn, t["id"], actor, "worker error: %s" % e)
                 res = "failed"
             out["steps"].append({"task": t["id"], "result": res})
-            quota = breaker.quota_view(conn, rl=rl)
+            _states, quota = fresh_quota()
             if res == "deferred" and all(quota.get(a, 0) >= 100 for a in breaker.AGENTS):
                 break
         audit.log(conn, actor, "worker.run", "worker: %d step(s)" % len(out["steps"]), detail=out)
